@@ -1,8 +1,8 @@
-import { View, P_HEX } from "./view.js";
-import { Session, revive, snap } from "./session.js";
-import { Host, Guest, randomKey } from "./net.js";
-import { TILES, B_NAMES, COLOR_NAMES, yen } from "./board.js";
-import { sfx, sound } from "./sound.js";
+import { View, P_HEX } from "./view.js?v=2";
+import { Session, revive, snap } from "./session.js?v=2";
+import { Host, Guest, randomKey } from "./net.js?v=2";
+import { TILES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=2";
+import { sfx, sound } from "./sound.js?v=2";
 
 // ---- 小道具 ----
 const $ = (s) => document.querySelector(s), ui = $("#ui"), body = document.body;
@@ -32,7 +32,9 @@ function closeModal() { $("#modal").hidden = true; }
 const confirmBox = (t, b, yes, f) => modal(h("h2", {}, t), h("p", {}, b), h("div", { class: "row" }, btn("やめる", closeModal, "quiet"), btn(yes, () => { closeModal(); f(); }, "gold")));
 let toastT; function toast(t, ms = 1900) { clearTimeout(toastT); $("#toast").replaceChildren(h("div", {}, t)); toastT = setTimeout(() => $("#toast").replaceChildren(), ms); }
 let banT; function banner(a, b = "", ms = 1100) { clearTimeout(banT); $("#banner").replaceChildren(h("div", {}, h("b", {}, a), b)); banT = setTimeout(() => $("#banner").replaceChildren(), ms / pace()); }
-const pace = () => (queue.length > 6 ? 8 : fast ? 2.2 : 1);
+let hostFast = false;
+/** 再生の速さ。参加者は部屋主に合わせ、遅れているときと裏に回っているときは早送りする */
+const pace = () => (document.hidden ? 40 : queue.length > 3 ? 6 : (S.mode === "guest" ? hostFast : fast) ? 2 : 1);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms / pace()));
 function insets() {
   const hud = $(".hud"), sh = $(".sheet") ?? $(".panel"), wide = innerHeight <= 520 && innerWidth >= 560;
@@ -173,12 +175,19 @@ function fromGuest(c, m) {
     return;
   }
   const k = seatOf(c); if (!c.joined || k < 1) return;
+  if (m.t === "done" && Number.isInteger(m.n)) { c.ack = Math.max(c.ack ?? 0, m.n); if (c.ack >= S.session?.n) c.skip = 0; S.net.onAck?.(); return; }
   if (m.t === "ans" && S.running) S.session.answer(k, m.id, m.v);
   if (m.t === "leave") {
     if (S.running) { S.session.setAway(k, true); toast(`${L.seats[k].name}が退出しました。CPUが代わります`); }
     else { L.seats[k] = empty(); changed(); }
     c.joined = false;
   }
+}
+/** 参加者の再生が終わるのを待つ。遅い端末で止まらないよう、待つのは最長1.5秒 */
+async function syncAll(n) {
+  const end = Date.now() + 1500, net = S.net, late = () => [...(net?.conns ?? [])].filter((c) => c.joined && !(c.ack >= n) && !(c.skip >= 3));
+  while (late().length && Date.now() < end) await new Promise((r) => { net.onAck = r; setTimeout(r, 60); });
+  for (const c of late()) c.skip = (c.skip ?? 0) + 1;
 }
 function gone(c) {
   if (!c.joined || S.mode !== "host") return; const k = seatOf(c); if (k < 1) return;
@@ -195,7 +204,7 @@ function fromHost(m) {
   else if (m.t === "no") failed(m.why);
   else if (m.t === "bye") failed("部屋を作った人が退室しました");
   else if (m.t === "sync") { queue.length = 0; S.you = m.you; enterGame(); apply(revive(m.s), true); if (m.ask) play(m.ask); }
-  else if (["ev", "ask", "asked"].includes(m.t)) { if (!S.running) enterGame(); play(m); }
+  else if (["ev", "ask", "asked"].includes(m.t)) { if (!S.running) enterGame(); hostFast = !!m.f; play(m).then(() => { if (m.n) S.net?.send({ t: "done", n: m.n }); }); }
 }
 
 // ---- ゲームの開始と終了 ----
@@ -211,7 +220,7 @@ async function begin(snapshot) {
   enterGame();
   const s = S.session = new Session({
     players: L.seats.map((p) => ({ name: p.name, cpu: p.type === "cpu", away: !!p.away })), rounds: L.rounds, snapshot, limit: net ? 45 : 0,
-    show: play, send: (m) => net?.all(m), remote: (p) => !!net && p.i > 0, save: (sn) => { if (S.session === s || !S.session) S.persist(sn); if (!sn) disk.set("save", null); },
+    show: play, send: (m) => { m.f = fast; net?.all(m); }, sync: net && syncAll, remote: (p) => !!net && p.i > 0, save: (sn) => { if (S.session === s || !S.session) S.persist(sn); if (!sn) disk.set("save", null); },
   });
   if (snapshot) { s.game.players.forEach((p, k) => { p.away = !!L.seats[k].away; }); s.last = { s: snapshot }; apply(revive(snapshot), true); }
   try { await s.run(); } catch (e) { console.error(e); toast("エラーでゲームが止まりました"); }
@@ -227,7 +236,7 @@ function resume(save) {
 function quit() {
   const n = S.net; if (S.mode === "guest") n?.send({ t: "leave" }); if (S.mode === "host") { n?.all({ t: "bye" }); disk.set("save", null); }
   S.mode = null; S.running = false; S.net = null; S.session?.stop(); S.session = null; S.lobby = null; S.ask = null; S.snap = null; queue.length = 0;
-  setTimeout(() => n?.close(), 250); tab.set("live", null); if (location.hash) clearHash(); $("#banner").replaceChildren(); closeModal(); title();
+  setTimeout(() => n?.close(), 250); tab.set("live", null); if (location.hash) clearHash(); $("#banner").replaceChildren(); $("#ball")?.remove(); $("#cardfx")?.remove(); closeModal(); title();
 }
 function backToLobby() {
   S.session?.stop(); S.session = null; S.running = false; S.snap = null; queue.length = 0; closeModal(); demoBoard();
@@ -248,7 +257,7 @@ async function pump() {
   playing = false;
 }
 const mine = (i) => (S.mode === "local" ? !S.g.players[i].cpu : i === S.you);
-function apply(g, all) { S.g = g; view.setState(g, all); hud(); if (all) { view.turn = g.order[g.turnAt]; view.follow(g.players[view.turn].pos); } }
+function apply(g, all) { S.g = g; view.setState(g, all); pre.fill(0); if (all) { shown.length = 0; hold.clear(); } hud(); if (all) { view.turn = g.order[g.turnAt]; view.follow(g.players[view.turn].pos); } }
 const look = (i) => { if (!S.map) view.follow(i); };
 const note = (t) => { S.log.push(strip(t)); if (S.log.length > 60) S.log.shift(); };
 const say = (t, ms) => { note(t); toast(strip(t), ms); };
@@ -259,41 +268,127 @@ async function handle(m) {
   if (m.t === "ask") { if (mine(m.p)) openSheet(m); else { $(".wait")?.remove(); ui.append(h("div", { class: "wait", css: css(m.p) }, `${g.players[m.p].name} が考えています`)); } return; }
   const e = m.e, p = g.players[e.p], n = p?.name;
   switch (e.type) {
-    case "start": apply(g, true); view.turn = null; view.overview(); sfx("fanfare"); banner("ゲームスタート!", `順番: ${e.order.map((i) => g.players[i].name).join(" → ")}`, 2300); note(`祭り(通行料2倍): ${g.tiles.map((t, i) => (t.festival ? TILES[i].name : "")).filter(Boolean).join("、")}`); await wait(2400); break;
-    case "round": g.tiles.forEach((t, i) => { if (t.off === g.round - 1 || t.half === g.round - 1) view.drawTile(i); }); if (g.round === g.maxRounds) { banner("最終ターン!"); sfx("alert"); await wait(1300); } break;
-    case "turn": view.turn = p.i; hud(); look(p.pos); if (mine(p.i)) { sfx("turn"); banner(`${n} の番`, "", 900); await wait(900); } else await wait(450); break;
-    case "dice": sfx("dice"); await view.roll(e.d); toast(`${e.d[0]} + ${e.d[1]} = ${e.d[0] + e.d[1]}${e.d[0] === e.d[1] ? " ダブル!" : ""}`, 1200); break;
-    case "move": for (const i of e.path) { look(i); await view.hop(p.i, i, e.path.length > 12 ? 110 : 190); sfx("step"); } await wait(220); break;
-    case "warp": sfx("warp"); await view.warp(p.i, p.pos); look(p.pos); await wait(500); break;
+    case "start": {
+      tolls.length = 0; apply(g, true); view.turn = null; view.overview(); shown.forEach((q) => { q.cash = q.assets = 0; }); g.players.forEach((q) => hold.add(q.i)); hud();
+      sfx("fanfare"); banner("ゲームスタート!", `順番: ${e.order.map((i) => g.players[i].name).join(" → ")}`, 1700); await wait(1700);
+      sfx("bill"); const pl = await view.pile([null], 18), t = total(`ひとり ${yen(g.players[0].cash)}`, g.players[0].cash * g.players.length, 1500); await wait(700); hold.clear(); hud(); sfx("get"); await pl.go(e.order[0]); await wait(500);
+      for (const i of g.tiles.flatMap((x, k) => (x.festival ? [k] : []))) { sfx("up"); up(i, "祭り 通行料×2", "pink"); view.press(i, 1.5); view.burstAt(i, ["magenta", "glow"], 10); await wait(420); }
+      note(`祭り(通行料2倍): ${g.tiles.map((x, i) => (x.festival ? TILES[i].name : "")).filter(Boolean).join("、")}`); await wait(700); break;
+    }
+    case "round": g.tiles.forEach((t, i) => { if (t.off === g.round - 1 || t.half === g.round - 1) view.drawTile(i); }); if (g.round === g.maxRounds) { banner("最終ターン!", "このターンで決着です", 1600); alarm(); sfx("alert"); await wait(1700); } break;
+    case "turn": view.turn = p.i; hud(); look(p.pos); if (mine(p.i)) { sfx("turn"); banner(`${n} の番`, "", 900); await wait(900); } else await wait(600); break;
+    case "dice": {
+      if (!S.map) view.arena(p.pos); await wait(260); sfx("dice"); await view.roll(e.d, p.pos); sfx("drop"); await wait(280);
+      ball(e.d[0] + e.d[1], e.d[0] === e.d[1], p.i); sfx("ball"); await wait(750); break;
+    }
+    case "move": await moving(g, e, p); break;
+    case "warp": sfx("warp"); await view.jailDrop(p.i, p.pos, () => look(p.pos)); sfx("boom"); await wait(500); break;
     case "land": break;
-    case "salary": sfx("coin"); say(`${n} に給料 +${yen(e.amount)}`); view.burstAt(p.pos, ["gold", "lamp"], 10); await wait(450); break;
-    case "build": { const lm = e.ks.includes(4); note(`${n} が${TILES[e.i].name}に${e.ks.map((k) => B_NAMES[k]).join("+")} (${yen(e.cost)})`); sfx(lm ? "fanfare" : "build"); if (lm) { banner("ランドマーク完成!", TILES[e.i].name, 1500); view.burstAt(e.i, ["gold", "white", P_HEX[p.i]], 24); } break; }
-    case "tile": view.drawTile(e.i, !e.quiet); if (!e.quiet) await wait(260); break;
-    case "buyout": sfx("buy"); banner("買収!", `${n} が ${TILES[e.i].name} を獲得`, 1300); note(`${n} が${g.players[e.o].name}から${TILES[e.i].name}を${yen(e.cost)}で買収`); view.coins(p.i, e.o); await wait(1300); break;
-    case "pay": sfx("pay"); note(`${n} が${e.to == null ? "銀行" : g.players[e.to].name}へ ${e.why} ${yen(e.amount)}`); if (e.amount >= 500000) banner(`-${yen(e.amount)}`, `${n} が ${e.why}を支払い`, 1200); else toast(`${n} が ${e.why} ${yen(e.amount)}`); await view.coins(p.i, e.to); await wait(300); break;
-    case "bonus": sfx(e.win ? "coin" : "miss"); banner(e.win ? "当たり!" : "はずれ", e.win ? yen(e.amount) : "賭け金を失いました", 1000); if (e.win) view.burstAt(p.pos, ["gold"], 14); await wait(1000); break;
-    case "card": sfx("card"); note(`${n}: ${e.title} ${e.text}`); banner(e.title, e.text, 1900); await wait(1900); break;
-    case "reach": sfx("alert"); note(`${n} はあと${TILES[e.i].name}で${e.name}`); banner(`${e.name}リーチ!`, `${n} はあと ${TILES[e.i].name}`, 1500); await wait(1500); break;
-    case "bankrupt": sfx("miss"); say(`${n} が破産しました`); banner("破産", n, 1300); await view.hide(p.i); await wait(700); break;
-    case "say": say(e.text); await wait(650); break;
+    case "salary": note(`${n} に給料 +${yen(e.amount)}`); break; // 見た目は move の中で、スタートを通った瞬間に出す
+    case "build": {
+      const lm = e.ks.includes(4); note(`${n} が${TILES[e.i].name}に${e.ks.map((k) => B_NAMES[k]).join("+")} (${yen(e.cost)})`);
+      if (!S.map) view.close(e.i, lm ? 2.6 : 2.1); await wait(300);
+      if (lm) { sfx("rise"); await view.landmark(e.i, P_HEX[p.i]); sfx("fanfare"); banner("ランドマーク完成!", TILES[e.i].name, 1500); await wait(700); } else { view.onDrop = () => sfx("drop"); await view.construct(e.i, e.ks); }
+      sfx("up"); up(e.i, `通行料 ${yen(g.toll(e.i))}`); tolls[e.i] = g.toll(e.i); await wait(800); break;
+    }
+    case "tile": await tile(g, e); break;
+    case "buyout": {
+      sfx("buy"); banner("買収!", `${n} が ${TILES[e.i].name} を獲得`, 1300); note(`${n} が${g.players[e.o].name}から${TILES[e.i].name}を${yen(e.cost)}で買収`); hold.add(e.o); hud(); await wait(1000);
+      await transfer(p.i, e.o, e.cost, "買収"); if (!S.map) view.close(e.i); await wait(350); view.shake(1); sfx("boom"); view.drawTile(e.i, true); view.burstAt(e.i, [P_HEX[p.i], "white"], 20); tolls[e.i] = g.toll(e.i); await wait(700); break;
+    }
+    case "pay": note(`${n} が${e.to == null ? "銀行" : g.players[e.to].name}へ ${e.why} ${yen(e.amount)}`); if (e.to != null) hold.add(e.to); hud(); if (e.amount >= 1000000) { view.shake(0.8); alarm(1); } await transfer(p.i, e.to, e.amount, `${e.why}\n${n} → ${e.to == null ? "銀行" : g.players[e.to].name}`); break;
+    case "bonus": sfx(e.win ? "coin" : "miss"); banner(e.win ? "当たり!" : "はずれ", e.win ? yen(e.amount) : "賭け金を失いました", 1000); if (e.win) view.fountain(p.pos); else view.puff(p.pos, p.i, "cobble"); await wait(1100); break;
+    case "card": sfx("card"); note(`${n}: ${e.title} ${e.text}`); await showCard(e.title, e.text); break;
+    case "reach": sfx("alert"); note(`${n} はあと${TILES[e.i].name}で${e.name}`); alarm(); if (!S.map) view.close(e.i, 3); view.press(e.i, 2); banner(`${e.name}リーチ!`, `${n} はあと ${TILES[e.i].name}`, 1700); await wait(1800); break;
+    case "bankrupt": sfx("miss"); note(`${n} が破産しました`); look(p.pos); await wait(300); banner("破産", n, 1600); view.boom(p.pos); sfx("boom"); await view.hide(p.i); await wait(1000); break;
+    case "say": say(e.text); await wait(750); break;
     case "end": await ending(g, e); break;
   }
 }
+// ---- 演出の部品 ----
+const tolls = [];
+const up = (i, t, cls = "") => view.label(i, h("div", { class: `up ${cls}` }, h("span", {}, t)), 1300, 46);
+function alarm(times) { body.classList.remove("alarm"); void body.offsetWidth; body.classList.add("alarm"); setTimeout(() => body.classList.remove("alarm"), times ? 700 : 2000); }
+/** 広場の真ん中で金額が数え上がる */
+function total(small, amount, ms) {
+  const b = h("span", {}, "0"), l = view.label(view.center, h("div", { class: "total" }, b, h("small", {}, small)), ms), t0 = performance.now(), d = 420 / pace();
+  const f = (t) => { const k = Math.min(1, (t - t0) / d); b.textContent = yen(k < 1 ? Math.round(amount * k / 1000) * 1000 : amount); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); return l;
+}
+/** お札が広場に積まれ、金額が出て、受け取る人へ飛ぶ */
+async function transfer(from, to, amount, text) {
+  if (!S.map) view.arena(S.g.players[from].pos, to == null ? 4.6 : 6); await wait(220); sfx("bill");
+  const p = await view.pile([from], Math.max(5, Math.min(20, Math.round(amount / 60000)))); total(text, amount, 1500); sfx("pay"); await wait(850);
+  const go = p.go(to); await wait(380); if (to != null) { hold.delete(to); hud(); sfx("get"); } await go; await wait(250);
+}
+let ballT;
+function ball(n, dbl, seat) { clearTimeout(ballT); $("#ball")?.remove(); const e = h("div", { id: "ball", class: dbl ? "dbl" : "", css: css(seat) }, h("b", {}, n), dbl && h("em", {}, "ダブル!")); body.append(e); ballT = setTimeout(() => { e.classList.add("bye"); ballT = setTimeout(() => e.remove(), 220); }, 1150 / pace()); }
+async function moving(g, e, p) {
+  const path = e.path, last = path.length - 1, fwd = last < 1 || (path[1] - path[0] + 32) % 32 === 1, base = last > 12 ? 95 : 150;
+  look(path[0]); view.marker(path[last], P_HEX[p.i]); sfx("mark"); await wait(330);
+  for (let k = 0; k <= last; k++) {
+    const i = path[k], gate = fwd && i === 0, near = fwd && i === 31 && k < last;
+    if (gate) { if (!S.map) view.close(0, 2.7); } else look(i);
+    // スタートの手前と到着でゆっくりになる。最後の2歩も少しためる
+    await view.hop(p.i, i, gate ? 430 : near ? 260 : k === last ? base + 110 : k === last - 1 ? base + 50 : base, gate ? 1.05 : 0.55);
+    view.press(i, gate ? 1.8 : 1);
+    if (gate) {
+      sfx("salary"); view.fountain(0); view.label(0, h("div", { class: "pay-bubble" }, h("span", {}, h("small", {}, "給料"), "+30万")), 1900, 30);
+      pre[p.i] = 300000; hud(); view.puff(0, p.i, "gold"); await wait(k === last ? 900 : 480);
+    } else sfx("step");
+  }
+  view.unmark(); view.puff(path[last], p.i); await wait(280);
+}
+async function tile(g, e) {
+  const i = e.i, t = g.tiles[i], old = view.count(i), now = t.b.filter(Boolean).length, was = tolls[i] ?? 0, toll = t.owner < 0 ? 0 : g.toll(i); tolls[i] = toll;
+  if (old.owner === t.owner && old.n > now && t.owner >= 0) { if (!S.map) view.close(i, 2.6); await wait(450); view.boom(i); sfx("boom"); view.drawTile(i); up(i, "建物が壊れた", "bad"); await wait(900); return; }
+  const same = old.sig === view.sigOf(i); view.drawTile(i, !e.quiet && !same);
+  if (g.expo.tile === i && !old.expo) { if (!S.map) view.close(i, 3); sfx("rise"); view.firework(i); await wait(450); sfx("coin"); up(i, `花火大会 通行料×${g.expoMult()}`, "pink"); await wait(900); return; }
+  if (t.owner >= 0 && was > 0 && toll > was) { up(i, "通行料アップ!"); sfx("up"); view.press(i); await wait(e.quiet ? 260 : 420); }
+  else if (t.owner >= 0 && was > 0 && toll < was && !e.quiet) { up(i, toll ? "通行料ダウン" : "停電 通行料0", "bad"); sfx("miss"); await wait(700); }
+  else if (!e.quiet && !same) await wait(300);
+}
+/** 8×8のドット絵。カードの種類ごと */
+const DOT = { train: ["........", ".333333.", "33333333", "11111111", "11111111", ".111111.", ".22..22.", "44444444"], bad: ["...55...", "..5555..", ".552255.", ".552255.", ".552255.", ".555555.", "..5225..", "..5555.."], city: ["...66...", "..6666..", ".666666.", "..1111..", "..1331..", "..1111..", "..1221..", "77777777"], fire: ["3..6..3.", ".3.6.3..", "..366...", "666.6663", "..663...", ".3.6.3..", "3..6..3.", "...2...."], coin: ["..3333..", ".333333.", "33388333", "33383333", "33383333", "33388333", ".333333.", "..3333.."], bolt: ["....33..", "...33...", "..33....", ".33333..", "...33...", "..33....", ".33.....", ".3......"], star: ["...33...", "...33...", "33333333", ".333333.", "..3333..", ".333333.", ".33..33.", "33....33"] };
+const PAL = { 1: "#9a9aa2", 2: "#2b2a33", 3: "#ffc62e", 4: "#8a6038", 5: "#8a45cf", 6: "#e23d3d", 7: "#5fa83a", 8: "#fff6cf" };
+const iconOf = (t) => (/トロッコ/.test(t) ? "train" : /ウィザー|牢屋|ぼったくり/.test(t) ? "bad" : /花火/.test(t) ? "fire" : /停電|砂嵐|地震/.test(t) ? "bolt" : /交換|寄付|売却|収用/.test(t) ? "city" : /募金|スタート/.test(t) ? "coin" : "star");
+async function showCard(t, text) {
+  $("#cardfx")?.remove(); const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"); svg.setAttribute("viewBox", "0 0 8 8");
+  DOT[iconOf(t)].forEach((r, y) => [...r].forEach((c, x) => { if (c === ".") return; const q = document.createElementNS(ns, "rect"); for (const [k, v] of Object.entries({ x, y, width: 1, height: 1, fill: PAL[c] })) q.setAttribute(k, v); svg.append(q); }));
+  const e = h("div", { id: "cardfx", role: "status" }, h("div", {}, h("div", { class: "bk" }, "?"), h("div", { class: "fr" }, h("b", {}, t), svg, h("p", {}, text)))); body.append(e);
+  await wait(750); sfx("ball"); await wait(1500); e.classList.add("bye"); setTimeout(() => e.remove(), 200); await wait(200);
+}
 async function ending(g, e) {
   const w = g.players[e.winner]; view.turn = w.i; view.overview(); sfx("fanfare"); banner(`${w.name} の勝ち!`, e.reason, 3000); tab.set("live", S.mode === "guest" ? { mode: "guest", word: S.word } : null);
-  view.party(); await wait(3000);
+  view.party(); view.joy(w.i); await wait(3200);
   const order = [e.winner, ...e.ranking.filter((i) => i !== e.winner)];
   modal(h("h2", {}, `${w.name} の勝ち!`), h("p", {}, e.reason), h("div", { class: "rank" }, order.map((i, k) => { const p = g.players[i]; return h("div", { css: css(i) }, h("b", {}, `${k + 1}位`), h("b", {}, p.name), h("span", {}, p.out ? "破産" : yen(g.assets(p)))); })),
     S.mode === "guest" ? h("p", {}, "部屋を作った人が次のゲームを準備するのを待っています") : btn("もう一度遊ぶ", backToLobby, "go big"), btn(S.mode === "local" ? "タイトルへ" : "部屋を出る", quit, "quiet"));
   $("#modal").dataset.lock = 1;
 }
 
-// ---- 上の情報欄 ----
+// ---- 上の情報欄。金額は数字が回って変わる ----
+const shown = [], pre = [0, 0, 0, 0], hold = new Set(); let moneyRaf = 0, moneyT = 0;
+const goalOf = (p) => ({ cash: p.cash + pre[p.i], assets: S.g.assets(p) + pre[p.i] });
+function money(now) {
+  moneyRaf = 0; const g = S.g, cards = document.querySelectorAll(".card"); if (!g || !cards.length) return;
+  const k = Math.min(1, (now - moneyT) / (650 / pace())); let more = false;
+  g.players.forEach((p, i) => {
+    const q = shown[i], to = goalOf(p), c = cards[i]; if (!q || !c || hold.has(i)) return; if (q.goal !== to.cash || q.goalA !== to.assets) return;
+    const e = 1 - (1 - k) ** 2; q.cash = k < 1 ? q.c0 + (to.cash - q.c0) * e : to.cash; q.assets = k < 1 ? q.a0 + (to.assets - q.a0) * e : to.assets; if (k < 1) more = true;
+    c.classList.toggle("gain", k < 1 && to.cash > q.c0); c.classList.toggle("loss", k < 1 && to.cash < q.c0); if (!p.out) c.querySelector(".mo").replaceChildren(h("b", {}, short(q.assets)), ` 現金${short(q.cash)}`);
+  });
+  if (more) moneyRaf = requestAnimationFrame(money);
+}
+function rollMoney() {
+  let go = false;
+  S.g.players.forEach((p, i) => { const to = goalOf(p), q = (shown[i] ??= { ...to, goal: to.cash, goalA: to.assets }); if (hold.has(i)) return; if (q.goal !== to.cash || q.goalA !== to.assets || (!moneyRaf && q.cash !== to.cash)) { go = true; q.goal = to.cash; q.goalA = to.assets; } });
+  if (go) { for (const q of shown) { q.c0 = q.cash; q.a0 = q.assets; } moneyT = performance.now(); if (!moneyRaf) moneyRaf = requestAnimationFrame(money); }
+}
 function hud() {
   const g = S.g, e = $(".hud"); if (!e || !g) return;
-  const rk = g.ranking();
-  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", {}, `ターン ${g.round} / ${g.maxRounds}`), btn(S.map ? "近くを見る" : "全体を見る", toggleMap)),
-    h("div", { class: "cards" }, g.players.map((p) => h("div", { class: `card${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}`, css: css(p.i) }, h("span", { class: "rk" }, p.out ? "×" : `${rk.indexOf(p) + 1}位`), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : "")), h("span", { class: "mo" }, h("b", {}, p.out ? "破産" : short(g.assets(p))), p.out ? "" : ` 現金${short(p.cash)}`)))));
+  const rk = g.ranking(); rollMoney();
+  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(S.map ? "近くを見る" : "全体を見る", toggleMap)),
+    h("div", { class: "cards" }, g.players.map((p) => h("div", { class: `card${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}`, css: css(p.i) }, h("span", { class: "rk" }, p.out ? "×" : `${rk.indexOf(p) + 1}位`), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : "")), h("span", { class: "mo" }, h("b", {}, p.out ? "破産" : short(shown[p.i].assets)), p.out ? "" : ` 現金${short(shown[p.i].cash)}`)))));
   insets();
 }
 function toggleMap() { S.map = !S.map; if (S.map) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); hud(); }
@@ -355,7 +450,7 @@ function openSheet(m) {
     const os = r.options; parts = [h("p", {}, r.body), h("div", { class: os.length > 3 ? "list" : "row" }, [...os].sort((a, b) => (b.id === "no") - (a.id === "no")).map((o) => btn(o.label, () => reply(o.id), o.id === "no" ? "quiet" : "gold")))];
   }
   const many = g.players.filter((q) => mine(q.i)).length > 1, bar = m.limit ? h("i") : null;
-  const sh = h("section", { class: "sheet", css: css(m.p) }, bar && h("div", { class: "time" }, bar), h("div", {}, many && h("p", { class: "who" }, `${p.name} の番`), h("h2", {}, r.title)), parts);
+  const sh = h("section", { class: r.kind === "roll" ? "sheet" : "sheet deal", css: css(m.p) }, bar && h("div", { class: "time" }, bar), h("div", {}, many && h("p", { class: "who" }, `${p.name} の番`), h("h2", {}, r.title)), parts);
   ui.append(sh); body.classList.add("sheeted"); insets();
   bar?.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: m.limit * 1000, fill: "forwards" });
 }

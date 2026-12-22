@@ -1,7 +1,7 @@
 // 盤面の3D表示。形も模様もすべてコードで作っている(画像素材なし)。
-import * as T from "./lib/three.module.min.js";
-import { TILES, N, yen } from "./board.js";
-import { MODELS, LANDS, SCENERY, HUES } from "./models.js";
+import * as T from "./lib/three.module.min.js?v=2";
+import { TILES, N, yen } from "./board.js?v=2";
+import { MODELS, LANDS, SCENERY, HUES } from "./models.js?v=2";
 
 export const P_HEX = ["#e23d3d", "#2f7fe6", "#35b14a", "#f2b01e"];
 const P_SOFT = ["#ffd9d4", "#d3e6ff", "#d3f2d2", "#ffecb8"];
@@ -41,7 +41,7 @@ const patches = (cols, n = 16) => tex(canvas(n, n, (g) => { for (let y = 0; y < 
 
 export class View {
   constructor(el, onTile) {
-    this.el = el; this.onTile = onTile; this.tweens = new Set(); this.speed = 1; this.g = null; this.inset = { top: 0, bottom: 0, right: 0 };
+    this.el = el; this.onTile = onTile; this.tweens = new Set(); this.labels = new Set(); this.shakeN = 0; this.speed = 1; this.g = null; this.inset = { top: 0, bottom: 0, right: 0 };
     const r = this.r = new T.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; el.append(r.domElement);
     const s = this.scene = new T.Scene(); s.background = new T.Color("#8fd0f5"); s.fog = new T.Fog("#8fd0f5", 60, 130);
@@ -65,7 +65,7 @@ export class View {
     const R = H + 0.28, f = [[0, -0.75, 0, R * 2 + 0.5, 0.35, R * 2 + 0.5, "darkoak"]];
     for (const a of [-1, 1]) f.push([0, -0.5, a * R, R * 2 + 0.56, 0.78, 0.5, "spruce"], [a * R, -0.5, 0, 0.5, 0.78, R * 2 + 0.56, "spruce"], [0, -0.4, a * (H - 2.1), (H - 2) * 2, 0.52, 0.2, "oak"], [a * (H - 2.1), -0.4, 0, 0.2, 0.52, (H - 2) * 2, "oak"]);
     for (const a of [-1, 1]) for (const b of [-1, 1]) f.push([a * R, 0.2, b * R, 0.7, 0.4, 0.7, "gold"], [a * R, 0.6, b * R, 0.42, 0.42, 0.42, "lamp"]);
-    f.push([0, -0.45, 0, 3.6, 0.5, 3.6, "stone"], [0, -0.45, 0, 3, 0.62, 3, "quartz"], [0, -0.45, 0, 1.7, 0.7, 1.7, "lime"], [0, -0.45, 0, 0.8, 0.8, 0.8, "gold"]);
+    f.push([0, -0.45, 0, 4.7, 0.48, 4.7, "stone"], [0, -0.45, 0, 4.2, 0.5, 4.2, "quartz"], [0, -0.45, 0, 2.2, 0.51, 2.2, "lime"], [0, -0.45, 0, 1.1, 0.52, 1.1, "gold"]);
     for (const [x, z] of [[-2.8, 1.9], [2.9, 2.4], [-3.2, -2.2], [2.4, -3.1], [-0.6, 3.3], [3.5, -0.4], [-3.6, 0.1], [0.5, -3.4]]) f.push([x, -0.1, z, 0.55, 0.05, 0.55, "lily"], [x + 0.1, -0.05, z, 0.14, 0.12, 0.14, x > 0 ? "pink" : "white"]);
     this.scene.add(this.mesh(f));
     const wt = this.water = patches(["#3186d6", "#2e81d0", "#368cdb", "#3186d6", "#4c9ce4"]); wt.repeat.set(5, 5);
@@ -115,25 +115,29 @@ export class View {
       }
     }
     q.tx.needsUpdate = true;
-    const sig = [own, st.b.map(Number).join(""), st.festival, g.expo.tile === i].join("|");
+    const sig = this.sigOf(i);
     if (sig === q.sig) return; q.sig = sig;
     if (q.body) { q.g.remove(q.body); q.body.traverse((m) => m.geometry?.dispose()); }
     const b = q.body = new T.Group(), hex = P_HEX[own]; q.g.add(b);
     const put = (list, px, py, pz, s = 1) => { const m = this.mesh(list, hex); m.position.set(px, py, pz); m.scale.setScalar(s); m.userData.i = i; b.add(m); return m; };
     if (c) put(MODELS[t.type], -0.22, 0.03, -0.22);
     else if (!t.cost) put(MODELS[t.type], 0, 0.13, -0.42);
-    else if (t.type === "resort") { put(MODELS[i], 0, 0.13, -0.5, 0.9); if (own >= 0) put(MODELS.tent, 0.42, 0.13, -0.12); }
+    else if (t.type === "resort") { put(MODELS[i], 0, 0.13, -0.5, 0.9); if (own >= 0) put(MODELS.tent, 0.42, 0.13, -0.12).userData.k = 0; }
     else if (st.b[4]) { put([[0, 0, 0, 1.1, 0.16, 0.94, "P"], [0, 0.16, 0, 0.96, 0.1, 0.8, "gold"]], 0, 0.13, -0.45); put(MODELS[i], 0, 0.39, -0.45, 1.45); put(MODELS.beacon, 0.42, 0.39, -0.12); }
     else {
       if (own < 0) put(MODELS[i], 0, 0.13, -0.45, 0.85);
-      else { put(MODELS.flag, -0.5, 0.13, 0); ["", "house", "tower", "hotel"].forEach((n, k) => n && st.b[k] && put(MODELS[n], [0, -0.38, 0.02, 0.42][k], 0.13, -0.5)); if (!st.b[1] && !st.b[2] && !st.b[3]) put(MODELS[i], 0.05, 0.13, -0.5, 0.7); }
+      else { put(MODELS.flag, -0.5, 0.13, 0).userData.k = 0; ["", "house", "tower", "hotel"].forEach((n, k) => n && st.b[k] && (put(MODELS[n], [0, -0.38, 0.02, 0.42][k], 0.13, -0.5).userData.k = k)); if (!st.b[1] && !st.b[2] && !st.b[3]) put(MODELS[i], 0.05, 0.13, -0.5, 0.7); }
     }
     if (st.festival) put(MODELS.lantern, 0, 0.1, -0.93);
     if (g.expo.tile === i) put(MODELS.rockets, -0.5, 0.13, -0.05);
     if (pop) this.tween(420, (k) => { const e = 1 + Math.sin(k * Math.PI) * 0.25; b.scale.set(1, Math.max(0.05, k < 1 ? e * Math.min(1, k * 2) : 1), 1); });
   }
+  center = new T.Vector3(0, 0.5, 0);
+  sigOf(i) { const st = this.g.tiles[i]; return [st.owner, st.b.map(Number).join(""), st.festival, this.g.expo.tile === i].join("|"); }
+  /** いま表示中の持ち主と建物の数 */
+  count(i) { const sig = this.tiles[i].sig, [o, b, , x] = sig.split("|"); return { sig, owner: Number(o), n: [...b].filter((c) => c === "1").length, expo: x === "true" }; }
   setState(g, all = false) {
-    this.g = g;
+    this.g = g; if (all) { this.unmark(); for (const q of this.tiles) q.g.position.y = 0; for (const m of this.dies) m.visible = false; }
     if (all) { for (const q of this.pieces) this.scene.remove(q); this.pieces = g.players.map((p) => { const m = this.mesh(MODELS[`p${p.i}`], P_HEX[p.i]); m.scale.setScalar(0.82); m.position.copy(spot(p.pos, p.i)); m.visible = !p.out; this.face(m, p.pos); this.scene.add(m); return m; }); for (const q of this.tiles) q.sig = ""; TILES.forEach((_, i) => this.drawTile(i)); }
   }
   face(m, i) { m.rotation.y = Math.PI / 4 - i * Math.PI / 16; }
@@ -145,30 +149,92 @@ export class View {
       t.to = setTimeout(t.end, ms + 80); this.tweens.add(t); // 画面が裏でも必ず終わる
     });
   }
-  async hop(seat, i, ms = 190) {
+  async hop(seat, i, ms = 190, high = 0.55) {
     const m = this.pieces[seat], a = m.position.clone(), b = spot(i, seat); this.face(m, i);
-    await this.tween(ms, (k) => { m.position.lerpVectors(a, b, k); m.position.y = 0.17 + Math.sin(k * Math.PI) * 0.55; const q = 1 - Math.sin(k * Math.PI * 2) * 0.08; m.scale.set(0.82 * (2 - q), 0.82 * q, 0.82 * (2 - q)); });
+    await this.tween(ms, (k) => { m.position.lerpVectors(a, b, k); m.position.y = 0.17 + Math.sin(k * Math.PI) * high; const q = 1 - Math.sin(k * Math.PI * 2) * 0.08; m.scale.set(0.82 * (2 - q), 0.82 * q, 0.82 * (2 - q)); });
   }
   async warp(seat, i) { const m = this.pieces[seat], b = spot(i, seat); await this.tween(260, (k) => m.scale.setScalar(0.82 * (1 - k) + 0.001)); m.position.copy(b); this.face(m, i); await this.tween(260, (k) => m.scale.setScalar(0.82 * k + 0.001)); }
   hide(seat) { const m = this.pieces[seat]; return this.tween(600, (k) => { m.scale.setScalar(0.82 * (1 - k) + 0.001); m.rotation.y += 0.3; if (k === 1) m.visible = false; }); }
   dice() {
     const val = [3, 4, 2, 5, 1, 6], P = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
     const mats = val.map((v) => new T.MeshLambertMaterial({ fog: false, map: tex(canvas(64, 64, (g) => { g.fillStyle = "#fffdf6"; g.fillRect(0, 0, 64, 64); g.strokeStyle = "#d8d2c2"; g.lineWidth = 4; g.strokeRect(2, 2, 60, 60); g.fillStyle = v === 1 ? "#d3262e" : "#24232b"; const s = v === 1 ? 20 : 12; for (const [a, b] of P[v]) g.fillRect(32 + a * 17 - s / 2, 32 + b * 17 - s / 2, s, s); }), true) }));
-    this.dies = [0, 1].map(() => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), mats); m.visible = false; this.cam.add(m); return m; });
+    this.dies = [0, 1].map(() => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), mats); m.visible = false; m.castShadow = true; this.scene.add(m); return m; });
   }
-  async roll(d) {
-    const X = { 2: 1, 5: -1 }, Y = { 6: 2, 3: -1, 4: 1 }, half = Math.PI / 2, tilt = new T.Quaternion().setFromEuler(new T.Euler(-0.62, 0.3, 0, "XYZ"));
-    const a = this.cam.aspect, s = Math.min(0.62, a * 0.62), dirs = this.dies.map(() => new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize());
-    const ends = d.map((v) => tilt.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler((X[v] ?? 0) * half, (Y[v] ?? 0) * half, 0))));
-    this.dies.forEach((m) => { m.visible = true; m.scale.setScalar(s); });
-    await this.tween(850, (k) => this.dies.forEach((m, j) => {
-      const e = 1 - (1 - k) ** 3, bx = (j ? 1 : -1) * s * 0.72;
-      m.position.set(bx + (1 - e) * (j ? 1.4 : -1.4), -1.4 * (1 - e) + Math.abs(Math.sin(k * Math.PI * 2.5)) * 0.5 * (1 - k), -5);
-      m.quaternion.setFromAxisAngle(dirs[j], (1 - e) * 16).multiply(ends[j]);
+  /** 手番の人のほうから広場へ投げ込む。上の面が出目になる。止まったら解決し、サイコロは少し残る */
+  async roll(d, from) {
+    const E = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z)), q = Math.PI / 2;
+    const up = { 1: E(-q, 0, 0), 2: E(0, 0, 0), 3: E(0, 0, q), 4: E(0, 0, -q), 5: E(2 * q, 0, 0), 6: E(q, 0, 0) };
+    const th = this.goal.th, s = 1.15, a = tilePos(from).multiplyScalar(0.95), R = new T.Vector3(Math.cos(th), 0, -Math.sin(th)), run = (this.rollNo = (this.rollNo ?? 0) + 1);
+    const set = this.dies.map((m, j) => {
+      const end = R.clone().multiplyScalar((j ? 0.95 : -0.95)).add(new T.Vector3((Math.random() - 0.5) * 0.4, 0, (Math.random() - 0.5) * 0.4)); end.y = 0.06 + s / 2;
+      m.visible = true; m.scale.setScalar(s);
+      return { m, end, q: E(0, th + (Math.random() - 0.5) * 0.7, 0).multiply(up[d[j]]), ax: new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize() };
+    });
+    await this.tween(1050, (k) => set.forEach(({ m, end, q: fin, ax }, j) => {
+      const e = 1 - (1 - k) ** 2.4, b = k < 0.42 ? 1.6 + 2.6 * Math.sin(k / 0.42 * Math.PI) * (1 - k) - 1.6 * (k / 0.42) : k < 0.72 ? 1.1 * Math.sin((k - 0.42) / 0.3 * Math.PI) : k < 0.9 ? 0.3 * Math.sin((k - 0.72) / 0.18 * Math.PI) : 0;
+      m.position.lerpVectors(a, end, e); m.position.y = end.y + Math.max(0, b) + (j ? 0.1 : 0) * (1 - k);
+      m.quaternion.setFromAxisAngle(ax, (1 - Math.min(1, k / 0.9)) ** 1.5 * 17).multiply(fin);
     }));
-    await this.tween(650, () => {});
-    this.dies.forEach((m) => { m.visible = false; });
+    setTimeout(() => { if (this.rollNo === run) { this.dies.forEach((m) => { m.visible = false; }); this.moving = 1; } }, 1500 / this.speed);
   }
+  // ---- 画面に重ねる文字。盤面の位置について動く ----
+  label(at, el, ms, rise = 0) {
+    const l = { at: at instanceof T.Vector3 ? at : tilePos(at).setY(1.1), el, t0: performance.now(), ms: ms / this.speed, rise };
+    this.el.parentNode.querySelector("#fx").append(el); this.labels.add(l); this.place(l, performance.now());
+    setTimeout(() => { this.labels.delete(l); el.remove(); }, l.ms); return l;
+  }
+  place(l, now) { const v = l.at.clone().project(this.cam), k = Math.min(1, (now - l.t0) / l.ms), w = l.el.offsetWidth / 2 + 6; l.el.style.transform = `translate(${Math.max(w, Math.min(this.w - w, (v.x + 1) / 2 * this.w))}px,${Math.max(this.ins ? this.ins.top + 26 : 0, (1 - v.y) / 2 * this.h - l.rise * k)}px) translate(-50%,-50%)`; }
+  shake(n = 1) { if (!matchMedia("(prefers-reduced-motion:reduce)").matches) this.shakeN = Math.max(this.shakeN, n); this.moving = 1; }
+  /** 行き先の目印が落ちてくる */
+  async marker(i, hex) {
+    this.unmark(); const m = this.pin = this.mesh([[0, 0, 0, 0.12, 0.12, 0.12, "P"], [0, 0.12, 0, 0.3, 0.12, 0.3, "P"], [0, 0.24, 0, 0.5, 0.34, 0.5, "P"], [0, 0.33, 0, 0.52, 0.12, 0.52, "white"]], hex), at = tilePos(i); m.position.copy(at); this.scene.add(m); this.tiles[i].glow.visible = true; this.tiles[i].glow.material.color.set(hex); this.tiles[i].glow.material.opacity = 0.5; m.userData.i = i;
+    await this.tween(320, (k) => { m.position.y = 1.15 + 5 * (1 - k) ** 2 + (k > 0.7 ? Math.sin((k - 0.7) / 0.3 * Math.PI) * 0.25 : 0); });
+  }
+  unmark() { const m = this.pin; if (!m) return; this.pin = null; this.scene.remove(m); m.geometry.dispose(); this.tiles[m.userData.i].glow.visible = false; }
+  /** 踏んだマスが沈んで光る */
+  press(i, deep = 1) { const q = this.tiles[i], pin = this.pin?.userData.i === i; if (!pin) { q.glow.visible = true; q.glow.material.color.set("#ffffff"); } this.tween(320, (k) => { q.g.position.y = -0.11 * deep * Math.sin(k * Math.PI); if (!pin) { q.glow.material.opacity = 0.55 * (1 - k); if (k === 1) q.glow.visible = false; } }); }
+  puff(i, seat, hue = "white") { const at = seat == null ? tilePos(i) : spot(i, seat); at.y = 0.25; return this.burst(at, [hue, "cream"], 10, 0.35); }
+  bill() { this.billGeo ??= vox([[0, 0, 0, 0.62, 0.05, 0.34, "#8fdcb0"], [0, 0.005, 0, 0.5, 0.05, 0.22, "#d9f7e4"], [0, 0.01, 0, 0.16, 0.05, 0.16, "gold"]]); const m = new T.Mesh(this.billGeo, this.mat); m.castShadow = true; this.scene.add(m); return m; }
+  /** お札が吹き上がる(給料) */
+  fountain(i) {
+    const at = tilePos(i), bs = Array.from({ length: 16 }, (_, k) => { const m = this.bill(), a = Math.random() * 7, r = 0.5 + Math.random() * 1.1; m.visible = false; return { m, t: k * 0.025, x: Math.cos(a) * r, z: Math.sin(a) * r, h: 2 + Math.random() * 1.6, r: Math.random() * 7 }; });
+    return this.tween(1500, (k) => { for (const b of bs) { const q = (k - b.t) / 0.6; b.m.visible = q > 0 && q < 1; b.m.position.set(at.x + b.x * q, 0.3 + b.h * 4 * q * (1 - q) + 0.4 * q, at.z + b.z * q); b.m.rotation.set(q * 5 + b.r, b.r, q * 4); if (k === 1) this.scene.remove(b.m); } });
+  }
+  /** お札を広場に積む。戻り値の go(to) で受け取る人へ飛ばす */
+  async pile(froms, n) {
+    const bs = Array.from({ length: n }, (_, k) => ({ m: this.bill(), k, a: froms[k % froms.length] == null ? new T.Vector3((Math.random() - 0.5) * 2, 7, (Math.random() - 0.5) * 2) : this.pieces[froms[k % froms.length]].position.clone(), b: new T.Vector3((k % 3 - 1) * 0.72, 0.08 + Math.floor(k / 6) * 0.06, (k % 2 - 0.5) * 0.44), r: (Math.random() - 0.5) * 0.4 }));
+    for (const b of bs) b.m.visible = false;
+    await this.tween(620, (t) => { for (const b of bs) { const q = Math.max(0, Math.min(1, t * 1.7 - b.k / n * 0.7)); b.m.visible = q > 0; b.m.position.lerpVectors(b.a, b.b, q); b.m.position.y += Math.sin(q * Math.PI) * 2.2; b.m.rotation.set((1 - q) * 6, this.goal.th + b.r, (1 - q) * 4); } });
+    return { go: async (to) => {
+      const end = to == null ? new T.Vector3(0, 9, 0) : this.pieces[to].position.clone().setY(0.8), s = bs.map((b) => b.m.position.clone());
+      await this.tween(520, (t) => bs.forEach((b, j) => { const q = Math.max(0, Math.min(1, t * 1.6 - b.k / n * 0.6)); b.m.position.lerpVectors(s[j], end, q * q); b.m.position.y += to == null ? 0 : Math.sin(q * Math.PI) * 1.6; b.m.rotation.x = q * 5; b.m.scale.setScalar(1 - q * 0.6); if (t === 1) this.scene.remove(b.m); }));
+    } };
+  }
+  /** 空へ持ち上げられて牢屋へ落ちる */
+  async jailDrop(seat, i, look) {
+    const m = this.pieces[seat], y = m.position.y; await this.tween(420, (k) => { m.position.y = y + 7 * k * k; m.rotation.y += 0.35; });
+    m.position.copy(spot(i, seat)).y = 8; this.face(m, i); look(); await this.tween(380, () => {}); await this.tween(260, (k) => { m.position.y = 0.17 + 7.8 * (1 - k * k); });
+    this.shake(1); this.puff(i, seat, "stone"); this.press(i, 2); await this.tween(160, (k) => m.scale.set(0.82 * (1.3 - 0.3 * k), 0.82 * (0.6 + 0.4 * k), 0.82 * (1.3 - 0.3 * k)));
+  }
+  /** 建物が1つずつ落ちてくる */
+  async construct(i, ks) {
+    const q = this.tiles[i]; this.drawTile(i); const parts = q.body.children.filter((m) => m.userData.k !== undefined && ks.includes(m.userData.k)); for (const m of parts) m.visible = false;
+    for (const m of parts) {
+      const y = m.position.y, sc = m.scale.x; m.visible = true;
+      await this.tween(230, (k) => { m.position.y = y + 4.5 * (1 - k * k); }); this.shake(0.35); this.puff(i, null, "cream"); this.press(i, 0.8); this.onDrop?.();
+      await this.tween(150, (k) => m.scale.set(sc * (1.25 - 0.25 * k), sc * (0.65 + 0.35 * k), sc * (1.25 - 0.25 * k)));
+    }
+  }
+  /** ランドマーク: 光の柱の中からせり上がる */
+  async landmark(i, hex) {
+    this.drawTile(i); const q = this.tiles[i], b = q.body, beam = new T.Mesh(new T.CylinderGeometry(0.75, 0.75, 12, 4, 1, true), new T.MeshBasicMaterial({ color: "#fff2a0", transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false })); beam.position.set(0, 6, -0.4); q.g.add(beam);
+    b.scale.y = 0.001; const th = this.goal.th;
+    await this.tween(1300, (k) => { beam.material.opacity = Math.sin(Math.min(1, k * 1.2) * Math.PI) * 0.55; beam.rotation.y = k * 5; b.scale.y = Math.max(0.001, k < 0.3 ? 0 : 1 - (1 - (k - 0.3) / 0.7) ** 3); this.goal.th = th + Math.sin(k * Math.PI) * 0.35; if (Math.random() < 0.3) this.shake(0.25); });
+    this.goal.th = th; q.g.remove(beam); beam.geometry.dispose(); this.burstAt(i, ["gold", "white", hex], 30); this.shake(1);
+  }
+  boom(i) { this.shake(1.3); this.burstAt(i, ["orange", "red", "cobble", "gold"], 26); }
+  firework(i) { const at = tilePos(i); return this.tween(420, (k) => { if (!this.fw) { this.fw = this.mesh([[0, 0, 0, 0.12, 0.34, 0.12, "red"]]); this.scene.add(this.fw); } this.fw.position.set(at.x, 0.5 + k * 3.2, at.z); if (k === 1) { this.scene.remove(this.fw); this.fw = null; } }).then(() => this.burst(at.setY(3.7), ["#ff5a5a", "#ffd23e", "#5ad1ff", "#ff8ad8"], 30, 0.8)); }
+  joy(seat) { const m = this.pieces[seat]; return this.tween(2800, (k) => { m.position.y = 0.17 + Math.abs(Math.sin(k * Math.PI * 7)) * 0.8 * (1 - k * 0.3); m.rotation.y += 0.07; }); }
   burst(at, hues, n = 14, up = 2.2) {
     const bits = Array.from({ length: n }, (_, k) => { const m = this.mesh([[0, 0, 0, 0.14, 0.14, 0.14, hues[k % hues.length]]]); m.castShadow = false; m.position.copy(at); this.scene.add(m); const a = Math.random() * 7; return { m, v: new T.Vector3(Math.cos(a) * (0.5 + Math.random()), up * (0.6 + Math.random()), Math.sin(a) * (0.5 + Math.random())) }; });
     return this.tween(900, (k) => { for (const { m, v } of bits) { m.position.set(at.x + v.x * k * 1.6, at.y + v.y * k * 1.6 - 4 * k * k, at.z + v.z * k * 1.6); m.rotation.set(k * 6, k * 5, 0); if (k === 1) { this.scene.remove(m); m.geometry.dispose(); } } });
@@ -185,25 +251,30 @@ export class View {
   mark(list = [], sel = -1) { this.tiles.forEach((q, i) => { q.glow.visible = list.includes(i); q.sel = i === sel; q.glow.material.color.set(i === sel ? "#ff5a2a" : "#fff27a"); }); this.marked = list.length > 0; }
   // ---- カメラ ----
   follow(i) { this.mode = i; const p = tilePos(i).multiplyScalar(0.93); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.84, 2.9, p.x, p.z); }
+  /** 広場(サイコロとお金のやりとり)を写す */
+  arena(i, half = 3.7) { this.mode = -2; const p = tilePos(i).multiplyScalar(0.1); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.98, half, p.x, p.z); }
+  close(i, half = 2.1) { this.mode = i; const p = tilePos(i).multiplyScalar(0.98); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.72, half, p.x, p.z); }
   overview() { this.mode = -1; this.aim(Math.PI / 4, 0.92, 9.9, 0, 0); }
   aim(th, el, half, x, z) { const c = this.goal.th; th += Math.round((c - th) / (2 * Math.PI)) * 2 * Math.PI; this.goal = { th, el, half, x, z }; this.moving = 1; }
   setInset(top, bottom, right = 0) { if (this.inset.top === top && this.inset.bottom === bottom && this.inset.right === right) return; this.inset = { top, bottom, right }; this.moving = 1; }
   size() { const w = this.w = this.el.clientWidth || 1, h = this.h = this.el.clientHeight || 1; this.r.setSize(w, h); this.cam.aspect = w / h; this.moving = 1; }
-  busy() { return this.tweens.size || this.moving || this.drag; }
+  busy() { return this.tweens.size || this.labels.size || this.moving || this.drag; }
   frame(now, dt) {
     for (const t of [...this.tweens]) { const k = (now - t.t0) / t.ms; if (k >= 1) t.end(); else t.f(Math.max(0, k)); }
-    const c = this.cur, g = this.goal, a = 1 - Math.exp(-dt * 5.5); let d = 0;
+    const c = this.cur, g = this.goal, a = 1 - Math.exp(-dt * 6 * Math.sqrt(this.speed)); let d = 0;
     for (const k in g) { d += Math.abs(g[k] - c[k]); c[k] += (g[k] - c[k]) * a; }
     this.ins ??= { ...this.inset }; for (const k in this.inset) { d += Math.abs(this.inset[k] - this.ins[k]) / 50; this.ins[k] += (this.inset[k] - this.ins[k]) * a; }
     this.moving = d > 0.002;
     const tv = Math.tan(Math.PI / 9), free = Math.max(0.3, (this.h - this.ins.top - this.ins.bottom) / this.h);
     const dist = Math.max(c.half / (tv * this.cam.aspect), c.half * 0.76 / (tv * free));
     this.cam.position.set(c.x + Math.sin(c.th) * Math.cos(c.el) * dist, Math.sin(c.el) * dist, c.z + Math.cos(c.th) * Math.cos(c.el) * dist);
-    this.cam.lookAt(c.x, 0, c.z); this.scene.fog.near = dist + 14; this.scene.fog.far = dist + 60;
+    this.cam.lookAt(c.x, 0, c.z); if (this.shakeN > 0.01) { const z = this.shakeN * dist * 0.012; this.cam.position.x += (Math.random() - 0.5) * z; this.cam.position.y += (Math.random() - 0.5) * z; this.shakeN *= Math.exp(-dt * 7); this.moving = true; } this.scene.fog.near = dist + 14; this.scene.fog.far = dist + 60;
     this.cam.setViewOffset(this.w, this.h, this.ins.right / 2, (this.ins.bottom - this.ins.top) / 2, this.w, this.h);
     this.water.offset.set(now / 26000 % 1, now / 41000 % 1);
     if (this.marked) for (const q of this.tiles) if (q.glow.visible) q.glow.material.opacity = q.sel ? 0.7 : 0.32 + Math.sin(now / 220) * 0.14;
     if (this.turn != null && this.pieces[this.turn]) { this.arrow ??= this.scene.add(this.mesh([[0, 0, 0, 0.1, 0.1, 0.1, "gold"], [0, 0.1, 0, 0.24, 0.1, 0.24, "gold"], [0, 0.2, 0, 0.38, 0.12, 0.38, "gold"]])) && this.scene.children.at(-1); this.arrow.position.copy(this.pieces[this.turn].position).y += 1.15 + Math.sin(now / 200) * 0.07; this.arrow.rotation.y = now / 500; this.arrow.visible = this.pieces[this.turn].visible; } else if (this.arrow) this.arrow.visible = false;
+    if (this.pin) { this.pin.rotation.y = now / 400; }
+    this.cam.updateMatrixWorld(); for (const l of this.labels) this.place(l, now);
     this.r.render(this.scene, this.cam);
   }
   input() {
