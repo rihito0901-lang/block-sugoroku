@@ -28,7 +28,7 @@ small{font-size:13px;font-weight:500;display:block}
 .panel h2{font-size:22px;font-weight:900;line-height:1.2}
 .head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .seat{display:grid;grid-template-columns:14px 1fr auto;gap:10px;align-items:center;min-height:56px;border:3px solid var(--c);border-radius:6px;overflow:hidden;padding-right:8px;background:#fff}
-.seat i{background:var(--c);align-self:stretch}
+.seat>i:first-child{background:var(--c);align-self:stretch}
 .seat.none{border-style:dashed;background:#f3ead8}
 .seat button{min-height:44px;padding:4px 12px;font-size:14px}
 .seat input{width:100%;border:0;background:none;font-weight:800;font-size:17px;padding:8px 0;user-select:text;-webkit-user-select:text}
@@ -121,3 +121,24 @@ body.alarm::after{content:"";position:fixed;inset:0;pointer-events:none;box-shad
 @keyframes deal{from{transform:translate(-50%,60%) rotate(-14deg) scale(.6);opacity:0}}
 @media(max-height:520px) and (min-width:560px){.sheet.deal{animation:none}#ball{inset:30% 0 auto}#ball b{width:84px;height:84px;font-size:46px}#cardfx>div{scale:.85}}
 @media(prefers-reduced-motion:reduce){#cardfx>div,#ball b,#ball em,.sheet.deal,body.alarm::after{animation:none}}
+/* 装備とカード */
+.ic{display:inline-block;flex:none;background-image:url(icons.png?v=3);background-repeat:no-repeat;image-rendering:pixelated}
+.seat{grid-template-columns:14px 40px 1fr auto}.seat>i.ic{align-self:center}
+.sides{display:flex;gap:6px}.sides button{min-height:44px;padding:4px 12px;font-size:14px}
+.mini{display:flex;gap:3px;align-items:center;flex-wrap:wrap;padding-bottom:3px}.mini small{margin-left:4px}
+.seat input{padding:4px 0}
+.gearbox{grid-template-rows:auto auto;max-height:min(78%,640px)}
+.gears{display:grid;grid-auto-rows:max-content;gap:6px;overflow:auto;max-height:46vh;padding:2px}
+.gears button{display:grid;grid-template-columns:44px 1fr 22px;gap:12px;align-items:center;text-align:left;padding:7px 12px 9px;min-height:62px}
+.gears [aria-pressed=true]{background:#fff0b0;border-color:#a86f00}.gears em{font-style:normal;font-size:22px;font-weight:900;color:#1b7a2f}
+.gearbox .seg button{font-size:14px;padding:4px 2px}
+.card .nm em{font-style:normal;font-size:12px;background:var(--gold);border-radius:3px;padding:0 5px;margin-left:5px}
+.worn{display:grid;gap:4px;padding:6px 0}.worn span{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center}
+.held{display:grid;grid-template-columns:56px 1fr;gap:12px;align-items:center}.held svg{width:56px;height:56px;shape-rendering:crispEdges}
+#power{position:fixed;inset:32% 0 auto;pointer-events:none}
+#power>div{display:flex;gap:16px;align-items:center;justify-content:center;background:var(--c);border-block:5px solid #fff;padding:10px 18px;color:#fff;animation:slidein .3s cubic-bezier(.2,1.2,.4,1)}
+#power .pic{background:#fffaf0;border:4px solid #2b2a33;border-radius:10px;padding:6px;display:grid;animation:pop2 .35s .1s cubic-bezier(.3,1.8,.5,1) backwards}#power svg{width:84px;height:84px;shape-rendering:crispEdges}
+#power b{display:block;font-size:24px;font-weight:900;line-height:1.2;text-shadow:0 2px 0 #0006}#power p{font-size:17px;font-weight:800;text-shadow:0 1px 0 #0006}#power small{font-weight:800;text-shadow:0 1px 0 #0006}
+@keyframes slidein{from{transform:translateX(-100%)}}
+#cardfx .t0 b{background:#ffd93d}#cardfx .t1 b{background:#cfe6f7}#cardfx .t2 b{background:#d9b8ea}
+@media(prefers-reduced-motion:reduce){#power>div,#power .pic{animation:none}}

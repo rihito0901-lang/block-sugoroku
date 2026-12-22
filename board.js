@@ -26,17 +26,17 @@ export const TILES = [
   resort("アメジストの洞窟", "own"),
   city("キノコ島", "magenta", [12.4, 3.4], [5, 7.4], [15, 17.2], [25, 39], [25, 75]),
   sp("chance", "チャンス"),
-  city("エンドの島", "purple", [14, 4.4], [6, 8.6], [18, 20], [30, 46], [30, 75]),
-  city("コーラスの森", "purple", [14.6, 4.8], [6, 9.2], [18, 22], [30, 47], [30, 75]),
-  city("エンドシティ", "purple", [14.6, 4.8], [6, 9.2], [18, 22], [30, 47], [30, 75]),
+  city("真紅の森", "red", [14, 4.4], [6, 8.6], [18, 20], [30, 46], [30, 75]),
+  city("歪んだ森", "red", [14.6, 4.8], [6, 9.2], [18, 22], [30, 47], [30, 75]),
+  city("ネザー要塞", "red", [14.6, 4.8], [6, 9.2], [18, 22], [30, 47], [30, 75]),
   sp("train", "トロッコ旅行"),
   resort("ジャングルの寺院", "visit"),
   city("砂漠の村", "orange", [16.4, 5.6], [7, 12.4], [21, 28], [35, 60], [35, 70]),
   city("荒野(メサ)", "orange", [17, 6], [7, 13], [21, 29], [35, 62], [35, 70]),
   sp("chance", "チャンス"),
-  city("真紅の森", "red", [19.2, 7.2], [8, 14.8], [24, 32], [40, 68], [40, 60]),
+  city("コーラスの森", "purple", [19.2, 7.2], [8, 14.8], [24, 32], [40, 68], [40, 60]),
   sp("roulette", "運命のルーレット"),
-  city("ネザー要塞", "red", [20, 8], [8, 16], [24, 34], [40, 70], [40, 60]),
+  city("エンドシティ", "purple", [20, 8], [8, 16], [24, 34], [40, 70], [40, 60]),
 ];
 // 小数計算の誤差を消す
 for (const t of TILES) { if (t.cost) t.cost = t.cost.map(Math.round); if (t.toll) t.toll = t.toll.map(Math.round); }
@@ -50,6 +50,8 @@ export const PROPS = TILES.map((t, i) => (t.cost ? i : -1)).filter((i) => i >= 0
 export const COLORS = [...new Set(TILES.filter((t) => t.color).map((t) => t.color))];
 export const RESORTS = PROPS.filter((i) => TILES[i].type === "resort");
 export const LINES = [0, 1, 2, 3].map((s) => PROPS.filter((i) => Math.floor(i / 8) === s));
+/** ライン独占の1列ごとの呼び名 (LINESと同じ順) */
+export const LINE_NAMES = ["森ライン", "海ライン", "ネザーライン", "エンドライン"];
 export const colorTiles = (c) => PROPS.filter((i) => TILES[i].color === c);
 export const COLOR_NAMES = { lime: "黄緑", green: "緑", light_blue: "水色", blue: "青", magenta: "桃", purple: "紫", orange: "橙", red: "赤" };
 export const B_NAMES = ["土地", "マンション", "ビル", "ホテル", "ランドマーク"];

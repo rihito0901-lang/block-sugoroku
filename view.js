@@ -1,9 +1,11 @@
 // 盤面の3D表示。形も模様もすべてコードで作っている(画像素材なし)。
-import * as T from "./lib/three.module.min.js?v=2";
-import { TILES, N, yen } from "./board.js?v=2";
-import { MODELS, LANDS, SCENERY, HUES } from "./models.js?v=2";
+import * as T from "./lib/three.module.min.js?v=3";
+import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=3";
+import { DICE, CHARS, diceById } from "./items.js?v=3";
+import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=3";
 
 export const P_HEX = ["#e23d3d", "#2f7fe6", "#35b14a", "#f2b01e"];
+const P_DARK = ["#a3141b", "#1450a8", "#12692a", "#8a5a00"];
 const P_SOFT = ["#ffd9d4", "#d3e6ff", "#d3f2d2", "#ffecb8"];
 const W = 1.3, H = 6.55, FONT = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif';
 const side = (i) => Math.floor(i / 8), OUT = [[0, 1], [-1, 0], [0, -1], [1, 0]], DIR = [[-1, 0], [0, -1], [1, 0], [0, 1]];
@@ -93,6 +95,23 @@ export class View {
       return { g, cv, tx, lb, glow, body: null, sig: "" };
     });
   }
+  /** 辺の内側の帯。マスの真横に持ち主の色を並べ、だれが何か所取ったかを書く */
+  sign(s) {
+    this.signs ??= OUT.map((o, k) => {
+      const cv = document.createElement("canvas"); cv.width = 1328; cv.height = 160; const tx = tex(cv); tx.anisotropy = 8;
+      const m = new T.Mesh(new T.PlaneGeometry(8.3, 1), new T.MeshBasicMaterial({ map: tx, transparent: true, fog: false })), g = new T.Group(); m.rotation.x = -Math.PI / 2; g.add(m); g.position.set(o[0] * (H - 2.72), 0.13, o[1] * (H - 2.72)); g.rotation.y = -Math.PI / 2 * k; this.scene.add(g); return { cv, tx, key: "" };
+    });
+    const q = this.signs[s], g = this.g, line = LINES[s], own = line.map((i) => g.tiles[i].owner), key = own.join() + g.players.map((p) => p.name).join("|"); if (q.key === key) return; q.key = key;
+    const x = q.cv.getContext("2d"), px = 160, mid = 664; x.clearRect(0, 0, 1328, 160);
+    for (const [k, i] of line.entries()) { // 手前から見ると進む向きは左。マスと同じ位置に色を置く
+      const cx = mid + (4 - i % 8) * W * px, a = Math.max(4, cx - 96), b = Math.min(1324, cx + 96); x.fillStyle = "#2b2a33"; x.fillRect(a, 104, b - a, 52); x.fillStyle = own[k] >= 0 ? P_HEX[own[k]] : "#e9e2cf"; x.fillRect(a + 7, 111, b - a - 14, 38);
+    }
+    const cnt = g.players.map((p) => [p, own.filter((o) => o === p.i).length]).filter((c) => c[1]); x.font = `900 46px ${FONT}`; x.textBaseline = "middle"; x.textAlign = "left";
+    const head = LINE_NAMES[s], parts = cnt.map(([p, n]) => [`${p.name.slice(0, 5)} ${n}/${line.length}`, P_HEX[p.i], p.i === 3 ? "#3a2500" : "#fff"]), ws = [head, ...parts.map((c) => c[0])].map((t) => x.measureText(t).width + 32), sum = ws.reduce((a, b) => a + b + 10, -10), z = Math.min(1, 1060 / sum);
+    x.save(); x.translate(mid, 48); x.scale(z, z); let at = -sum / 2;
+    for (const [k, [t, bg, fg]] of [[head, "#57371e", "#fff"], ...parts].entries()) { x.fillStyle = bg; x.fillRect(at, -40, ws[k], 80); x.fillStyle = fg; x.fillText(t, at + 16, 3); at += ws[k] + 10; }
+    x.restore(); q.tx.needsUpdate = true;
+  }
   /** 持ち主・建物・金額に合わせて1マスを描き直す */
   drawTile(i, pop = false) {
     const t = TILES[i], q = this.tiles[i], g = this.g, st = g.tiles[i], own = st.owner, c = i % 8 === 0;
@@ -104,22 +123,24 @@ export class View {
     } else {
       const toll = own >= 0 ? g.toll(i) : 0, hue = HUES[t.color] ?? "#d9a441";
       x.fillStyle = own >= 0 ? P_SOFT[own] : "#fbf7ec"; x.fillRect(0, 0, w, h); x.fillStyle = hue; x.fillRect(0, 0, w, 12);
-      if (own >= 0) { x.fillStyle = P_HEX[own]; x.fillRect(0, h - 20, w, 20); }
-      const nm = t.name, two = nm.length > 6, fs = two ? 34 : Math.min(48, 236 / nm.length); x.fillStyle = "#2b2a33"; x.font = `800 ${fs}px ${FONT}`;
+      // 取られたマスは、名前の帯、金額、ふちを持ち主の色にする
+      if (own >= 0) { x.fillStyle = P_HEX[own]; x.fillRect(0, 0, w, 92); x.fillRect(0, h - 14, w, 14); x.fillRect(0, 0, 9, h); x.fillRect(w - 9, 0, 9, h); }
+      const nm = t.name, two = nm.length > 6, fs = two ? 34 : Math.min(48, 236 / nm.length); x.fillStyle = own < 0 ? "#2b2a33" : own === 3 ? "#3a2500" : "#fff"; x.font = `${own >= 0 ? 900 : 800} ${fs}px ${FONT}`;
       if (two) { const cut = { "アメジストの洞窟": 6, "運命のルーレット": 3, "ジャングルの寺院": 6, "繁茂した洞窟": 4 }[nm] ?? Math.ceil(nm.length / 2); x.fillText(nm.slice(0, cut), w / 2, 36); x.fillText(nm.slice(cut), w / 2, 72); } else x.fillText(nm, w / 2, t.cost ? 48 : 84);
       if (t.cost) {
         const off = st.off >= g.round, half = st.half >= g.round, s = off ? "停電中" : yen(own >= 0 ? toll : t.cost[0]);
-        x.fillStyle = off ? "#777" : own >= 0 ? "#b3141d" : "#4a4852"; x.font = `900 ${Math.min(54, 250 / (s.length * 0.62))}px ${FONT}`; x.fillText(s, w / 2, 122);
+        x.fillStyle = off ? "#777" : own >= 0 ? P_DARK[own] : "#4a4852"; x.font = `900 ${Math.min(54, 250 / (s.length * 0.62))}px ${FONT}`; x.fillText(s, w / 2, own >= 0 ? 126 : 122);
         const tag = [st.festival && "祭り×2", g.expo.tile === i && `花火×${g.expoMult()}`, half && "半額"].filter(Boolean).join(" ");
         if (tag) { x.fillStyle = "#d61f7a"; x.fillRect(0, h - 28, w, 28); x.fillStyle = "#fff"; x.font = `800 22px ${FONT}`; x.fillText(tag, w / 2, h - 13); }
       }
     }
     q.tx.needsUpdate = true;
-    const sig = this.sigOf(i);
+    this.sign(side(i)); const sig = this.sigOf(i);
     if (sig === q.sig) return; q.sig = sig;
     if (q.body) { q.g.remove(q.body); q.body.traverse((m) => m.geometry?.dispose()); }
     const b = q.body = new T.Group(), hex = P_HEX[own]; q.g.add(b);
     const put = (list, px, py, pz, s = 1) => { const m = this.mesh(list, hex); m.position.set(px, py, pz); m.scale.setScalar(s); m.userData.i = i; b.add(m); return m; };
+    if (own >= 0) put([[-W / 2 + 0.04, 0, 0, 0.09, 0.2, 1.98, "P"], [W / 2 - 0.04, 0, 0, 0.09, 0.2, 1.98, "P"], [0, 0, 0.99, W - 0.02, 0.14, 0.07, "P"], [0, 0, -0.98, W - 0.02, 0.2, 0.07, "P"]], 0, 0, 0);
     if (c) put(MODELS[t.type], -0.22, 0.03, -0.22);
     else if (!t.cost) put(MODELS[t.type], 0, 0.13, -0.42);
     else if (t.type === "resort") { put(MODELS[i], 0, 0.13, -0.5, 0.9); if (own >= 0) put(MODELS.tent, 0.42, 0.13, -0.12).userData.k = 0; }
@@ -138,7 +159,7 @@ export class View {
   count(i) { const sig = this.tiles[i].sig, [o, b, , x] = sig.split("|"); return { sig, owner: Number(o), n: [...b].filter((c) => c === "1").length, expo: x === "true" }; }
   setState(g, all = false) {
     this.g = g; if (all) { this.unmark(); for (const q of this.tiles) q.g.position.y = 0; for (const m of this.dies) m.visible = false; }
-    if (all) { for (const q of this.pieces) this.scene.remove(q); this.pieces = g.players.map((p) => { const m = this.mesh(MODELS[`p${p.i}`], P_HEX[p.i]); m.scale.setScalar(0.82); m.position.copy(spot(p.pos, p.i)); m.visible = !p.out; this.face(m, p.pos); this.scene.add(m); return m; }); for (const q of this.tiles) q.sig = ""; TILES.forEach((_, i) => this.drawTile(i)); }
+    if (all) { for (const q of this.pieces) this.scene.remove(q); this.pieces = g.players.map((p) => { const m = this.mesh(charModel(p.char ?? CHARS[p.i].id), P_HEX[p.i]); m.scale.setScalar(0.82); m.position.copy(spot(p.pos, p.i)); m.visible = !p.out; this.face(m, p.pos); this.scene.add(m); return m; }); for (const q of this.tiles) q.sig = ""; TILES.forEach((_, i) => this.drawTile(i)); }
   }
   face(m, i) { m.rotation.y = Math.PI / 4 - i * Math.PI / 16; }
   // ---- 動き ----
@@ -157,11 +178,20 @@ export class View {
   hide(seat) { const m = this.pieces[seat]; return this.tween(600, (k) => { m.scale.setScalar(0.82 * (1 - k) + 0.001); m.rotation.y += 0.3; if (k === 1) m.visible = false; }); }
   dice() {
     const val = [3, 4, 2, 5, 1, 6], P = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
-    const mats = val.map((v) => new T.MeshLambertMaterial({ fog: false, map: tex(canvas(64, 64, (g) => { g.fillStyle = "#fffdf6"; g.fillRect(0, 0, 64, 64); g.strokeStyle = "#d8d2c2"; g.lineWidth = 4; g.strokeRect(2, 2, 60, 60); g.fillStyle = v === 1 ? "#d3262e" : "#24232b"; const s = v === 1 ? 20 : 12; for (const [a, b] of P[v]) g.fillRect(32 + a * 17 - s / 2, 32 + b * 17 - s / 2, s, s); }), true) }));
+    const rgb = (c) => `rgb(${c.join()})`, sets = {};
+    this.diceMats = (id) => {
+      const D = diceById(id) ?? DICE[0]; if (sets[D.id]) return sets[D.id];
+      return sets[D.id] = val.map((v) => new T.MeshLambertMaterial({ map: tex(canvas(64, 64, (g) => {
+        g.fillStyle = rgb(D.base); g.fillRect(0, 0, 64, 64); g.globalAlpha = 0.35; for (let k = 0; k < 26; k++) { g.fillStyle = k % 2 ? rgb(D.edge) : "#fff3"; g.fillRect(Math.floor(Math.random() * 16) * 4, Math.floor(Math.random() * 16) * 4, 4, 4); } g.globalAlpha = 1;
+        g.strokeStyle = rgb(D.edge); g.lineWidth = 8; g.strokeRect(4, 4, 56, 56); g.fillStyle = rgb(v === 1 ? D.one : D.pip); const s = v === 1 ? 20 : 12; for (const [a, b] of P[v]) g.fillRect(32 + a * 15 - s / 2, 32 + b * 15 - s / 2, s, s);
+      }), true) }));
+    };
+    const mats = this.diceMats(null);
     this.dies = [0, 1].map(() => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), mats); m.visible = false; m.castShadow = true; this.scene.add(m); return m; });
   }
   /** 手番の人のほうから広場へ投げ込む。上の面が出目になる。止まったら解決し、サイコロは少し残る */
-  async roll(d, from) {
+  async roll(d, from, skin) {
+    for (const m of this.dies) m.material = this.diceMats(skin);
     const E = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z)), q = Math.PI / 2;
     const up = { 1: E(-q, 0, 0), 2: E(0, 0, 0), 3: E(0, 0, q), 4: E(0, 0, -q), 5: E(2 * q, 0, 0), 6: E(q, 0, 0) };
     const th = this.goal.th, s = 1.15, a = tilePos(from).multiplyScalar(0.95), R = new T.Vector3(Math.cos(th), 0, -Math.sin(th)), run = (this.rollNo = (this.rollNo ?? 0) + 1);
@@ -261,13 +291,13 @@ export class View {
   busy() { return this.tweens.size || this.labels.size || this.moving || this.drag; }
   frame(now, dt) {
     for (const t of [...this.tweens]) { const k = (now - t.t0) / t.ms; if (k >= 1) t.end(); else t.f(Math.max(0, k)); }
-    const c = this.cur, g = this.goal, a = 1 - Math.exp(-dt * 6 * Math.sqrt(this.speed)); let d = 0;
+    const c = this.cur, g = this.goal, a = 1 - Math.exp(-dt * (this.drag ? 24 : 6 * Math.sqrt(this.speed))); let d = 0;
     for (const k in g) { d += Math.abs(g[k] - c[k]); c[k] += (g[k] - c[k]) * a; }
     this.ins ??= { ...this.inset }; for (const k in this.inset) { d += Math.abs(this.inset[k] - this.ins[k]) / 50; this.ins[k] += (this.inset[k] - this.ins[k]) * a; }
     this.moving = d > 0.002;
     const tv = Math.tan(Math.PI / 9), free = Math.max(0.3, (this.h - this.ins.top - this.ins.bottom) / this.h);
     const dist = Math.max(c.half / (tv * this.cam.aspect), c.half * 0.76 / (tv * free));
-    this.cam.position.set(c.x + Math.sin(c.th) * Math.cos(c.el) * dist, Math.sin(c.el) * dist, c.z + Math.cos(c.th) * Math.cos(c.el) * dist);
+    this.dist = dist; this.cam.position.set(c.x + Math.sin(c.th) * Math.cos(c.el) * dist, Math.sin(c.el) * dist, c.z + Math.cos(c.th) * Math.cos(c.el) * dist);
     this.cam.lookAt(c.x, 0, c.z); if (this.shakeN > 0.01) { const z = this.shakeN * dist * 0.012; this.cam.position.x += (Math.random() - 0.5) * z; this.cam.position.y += (Math.random() - 0.5) * z; this.shakeN *= Math.exp(-dt * 7); this.moving = true; } this.scene.fog.near = dist + 14; this.scene.fog.far = dist + 60;
     this.cam.setViewOffset(this.w, this.h, this.ins.right / 2, (this.ins.bottom - this.ins.top) / 2, this.w, this.h);
     this.water.offset.set(now / 26000 % 1, now / 41000 % 1);
@@ -278,17 +308,21 @@ export class View {
     this.r.render(this.scene, this.cam);
   }
   input() {
-    const el = this.r.domElement, pts = new Map(); let moved = 0, gap = 0; el.style.touchAction = "none";
+    const el = this.r.domElement, pts = new Map(); let moved = 0, gap = 0, mid = null, slide = false;
+    const center = () => { const a = [...pts.values()]; return { x: a.reduce((s, p) => s + p.x, 0) / a.length, y: a.reduce((s, p) => s + p.y, 0) / a.length }; };
+    /** 指の動いた分だけ、盤面を画面の上でずらす */
+    const pan = (dx, dy) => { const g = this.goal, k = 2 * (this.dist ?? 20) * Math.tan(Math.PI / 9) / this.h, r = -dx * k, f = dy * k / Math.sin(this.cur.el), lim = H + 2; g.x = Math.max(-lim, Math.min(lim, g.x + Math.cos(g.th) * r - Math.sin(g.th) * f)); g.z = Math.max(-lim, Math.min(lim, g.z - Math.sin(g.th) * r - Math.cos(g.th) * f)); this.moving = 1; }; el.style.touchAction = "none";
     const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     const zoom = (k) => { this.goal.half = Math.max(2, Math.min(13, this.goal.half * k)); this.moving = 1; };
-    el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) moved = 0; else { moved = 99; gap = dist(); } this.drag = true; });
+    el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; slide = e.shiftKey || e.button === 2; } else { moved = 99; gap = dist(); mid = center(); } this.drag = true; });
     el.addEventListener("pointermove", (e) => {
       const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
-      if (pts.size === 1 && moved > 8) { this.goal.th -= dx * 0.008; this.goal.el = Math.max(0.35, Math.min(1.45, this.goal.el + dy * 0.006)); }
-      else if (pts.size === 2) { const d = dist(); if (gap) zoom(gap / d); gap = d; }
+      if (pts.size === 1 && slide) pan(dx, dy);
+      else if (pts.size === 1 && moved > 8) { this.goal.th -= dx * 0.008; this.goal.el = Math.max(0.35, Math.min(1.45, this.goal.el + dy * 0.006)); }
+      else if (pts.size === 2) { const d = dist(); const c = center(); if (gap) zoom(gap / d); if (mid) pan(c.x - mid.x, c.y - mid.y); gap = d; mid = c; }
     });
     const up = (e) => { if (!pts.delete(e.pointerId)) return; this.drag = pts.size > 0; if (e.type === "pointerup" && moved <= 8) this.tap(e.clientX, e.clientY); };
-    el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+    el.addEventListener("contextmenu", (e) => e.preventDefault()); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
     el.addEventListener("wheel", (e) => { e.preventDefault(); zoom(1 + Math.sign(e.deltaY) * 0.08); }, { passive: false });
   }
   tap(x, y) {

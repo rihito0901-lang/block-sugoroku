@@ -1,6 +1,6 @@
 // 端末どうしを直接つなぐ通信。最初の引き合わせだけ PeerJS の無料サーバーを使う。
 // 開発時は window.PEER_OPTIONS で引き合わせサーバーを差し替えられる。
-const PREFIX = "blocksugo-v1-";
+const PREFIX = "blocksugo-v2-";
 const opts = () => ({ debug: 0, ...(window.PEER_OPTIONS ?? {}) });
 
 let loading;

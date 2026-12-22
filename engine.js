@@ -1,6 +1,7 @@
 // ルール本体。Minecraft APIに依存しないので、Node上でもそのまま動く。
 // 【推測】と書いた箇所は、当時の資料で確認できず補った部分。
-import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=2";
+import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=3";
+import { CARDS, gearList } from "./items.js?v=3";
 
 export const START_MONEY = 2000000, SALARY = 300000, JAIL_FEE = 200000, EXPO_FEE = 50000, TRAIN_FEE = 50000;
 const RESORT_TOLL = [80000, 160000, 320000];
@@ -9,13 +10,61 @@ class GameOver extends Error {}
 
 export class Game {
   /** io.choose(game, player, request) => option id / io.event(game, event) */
-  constructor({ players, io, rng = Math.random, maxRounds = 30 }) {
+  /** players[] の items(4個までの配列) / dice / char / option は items.js の id。items=false なら能力系(持っておけるカードも)はすべて無効 */
+  constructor({ players, io, rng = Math.random, maxRounds = 30, items = true }) {
+    this.items = items;
     this.io = io; this.rng = rng; this.maxRounds = maxRounds; this.round = 1;
-    this.players = players.map((p, i) => ({ ...p, i, cash: START_MONEY, pos: 0, laps: 0, jail: 0, travel: false, doubles: 0, out: false, doubleToll: false, diceX2: false, reverse: false }));
+    this.players = players.map((p, i) => ({ ...p, i, cash: START_MONEY, pos: 0, laps: 0, jail: 0, travel: false, doubles: 0, out: false, doubleToll: false, diceX2: false, reverse: false, seen: {}, card: null, parity: 0 }));
+    for (const p of this.players) {
+      p.parity = this.sum(p, "parity");
+      p.cash = Math.round(START_MONEY * this.mul(p, "startMoney"));
+      if (this.sum(p, "startCard")) {
+        const all = Object.values(CARDS); let w = this.rng() * all.reduce((a, c) => a + c.weight, 0);
+        p.card = (all.find((c) => (w -= c.weight) < 0) ?? all[0]).id;
+      }
+    }
     this.tiles = TILES.map(() => ({ owner: -1, b: [false, false, false, false, false], visits: 0, festival: false, off: 0, half: 0 }));
     this.expo = { tile: -1, count: 0 };
     this.result = null; this.aborted = false; this.reach = new Set();
   }
+  // ---- 装備の効果 ----
+  /** @returns {any[]} */
+  fx(p) { return this.items ? gearList(p).map((x) => x.fx) : []; }
+  /** @returns {number} */
+  mul(p, key) { return this.fx(p).reduce((v, f) => v * (f[key] ?? 1), 1); }
+  /** @returns {number} */
+  sum(p, key) { return this.fx(p).reduce((v, f) => v + (f[key] ?? 0), 0); }
+  chance01(p, key) { const c = this.sum(p, key); return c > 0 && this.rng() < c; }
+  /** 1試合に1回だけ true。効果のない人の乱数は消費しない */
+  first(p, key) { return !p.seen[key] && (p.seen[key] = true); }
+  /** 効果の発動を知らせる。key はその効果の fx の項目名 */
+  used(p, key, text) {
+    const x = gearList(p).find((g) => g.fx[key] !== undefined);
+    return this.ev("item", { p, item: x === undefined ? null : x.id, name: x?.name ?? "", text });
+  }
+  // ---- 持っておけるカード ----
+  /** 1人1枚。弱いカードを引いたときは、いまのカードを残す */
+  async giveCard(p, id) {
+    if (!p.card || CARDS[id].rank > CARDS[p.card].rank) p.card = id;
+    await this.ev("hold", { p, card: p.card, text: `「${CARDS[p.card].name}」を持っています` });
+  }
+  async useCard(p, text) {
+    const card = p.card; p.card = null;
+    await this.ev("guard", { p, card, name: CARDS[card].name, text });
+  }
+  /** 相手の攻撃カードを防ぐか */
+  async guarded(o, title) {
+    if (this.chance01(o, "block")) { await this.used(o, "block", `「${title}」を防いだ!`); return true; }
+    if (o.card !== "angel" && o.card !== "shield") return false;
+    if (o.card === "angel" && await this.ask(o, "guardCard", "天使カード", `「${title}」で攻撃されています。天使で防ぎますか?`, [{ id: "yes", label: "天使で防ぐ" }, { id: "no", label: "使わない" }], { fallback: "yes" }) !== "yes") return false;
+    await this.useCard(o, `「${title}」を防いだ!`);
+    return true;
+  }
+  jailFee(p) { return Math.round(JAIL_FEE * this.mul(p, "fee")); }
+  expoFee(p) { return Math.round(EXPO_FEE * this.mul(p, "fee")); }
+  trainFee(p) { return Math.round(TRAIN_FEE * this.mul(p, "fee")); }
+  buyoutCost(p, i) { return Math.round(this.tileValue(i) * 2 * this.mul(p, "buyout")); }
+  price(p, i, ks) { return Math.round(ks.reduce((s, k) => s + TILES[i].cost[k], 0) * this.mul(p, "build")); }
   rand(n) { return Math.floor(this.rng() * n); }
   pick(a) { return a[this.rand(a.length)]; }
   shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = this.rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -44,7 +93,7 @@ export class Game {
     if (this.expo.tile === i) v *= this.expoMult();
     if (t.off >= this.round) return 0;
     if (t.half >= this.round) v /= 2;
-    return Math.round(v);
+    return Math.round(v * this.mul(this.players[o], "tollGet"));
   }
 
   async ev(type, data = {}) { this.check(); await this.io.event(this, { type, ...data }); this.check(); }
@@ -79,19 +128,22 @@ export class Game {
 
   // ---- 手番 ----
   async turn(p) {
-    p.doubles = 0;
     await this.ev("turn", { p });
+    await this.play(p);
+  }
+  async play(p) {
+    p.doubles = 0;
     if (p.jail > 0) { await this.jailTurn(p); return; }
     if (p.travel) {
       p.travel = false;
-      if (p.cash >= TRAIN_FEE && await this.travel(p)) return; // 【推測】旅行した手番はサイコロを振らない
+      if (p.cash >= this.trainFee(p) && await this.travel(p)) return; // 【推測】旅行した手番はサイコロを振らない
     }
     for (;;) {
       const d = await this.roll(p, "サイコロを振る");
       const dbl = d[0] === d[1];
       if (dbl && ++p.doubles >= 3) { await this.say(`§e${p.name}§r は3回連続ダブルで牢屋へ`); await this.goJail(p); return; }
       let n = d[0] + d[1];
-      if (p.diceX2) { p.diceX2 = false; n *= 2; await this.say(`ルーレット効果で出目2倍 (${n}マス)`); }
+      if (p.diceX2) { p.diceX2 = false; n *= 2; await this.say(`出目2倍で ${n}マス 進みます`); }
       if (p.reverse) { p.reverse = false; await this.back(p, n); } else await this.forward(p, n);
       await this.land(p);
       if (!dbl || p.out || p.jail > 0 || p.travel) return; // 【推測】牢屋・トロッコ旅行に止まったらダブルでも終了
@@ -100,27 +152,49 @@ export class Game {
   }
   async roll(p, title) {
     // 当時のゲージの代わりに、振る強さを3段階で選ぶ。弱いほど小さい目、強いほど大きい目が出やすい。
-    const g = await this.ask(p, "roll", title, this.statusText(p), [
-      { id: "low", label: "弱く振る\n(小さい目が出やすい)" }, { id: "mid", label: "ふつうに振る" }, { id: "high", label: "強く振る\n(大きい目が出やすい)" }], { fallback: "mid" });
-    const die = () => 1 + this.rand(6);
-    let d = [die(), die()];
-    if (g !== "mid") { // 【推測】2回振って、合計が狙いに近い方を採用
-      const e = [die(), die()], a = d[0] + d[1], b = e[0] + e[1];
-      if (g === "low" ? b < a : b > a) d = e;
+    let odd = -1, g; // odd: -1=指定なし 0=偶数 1=奇数
+    for (;;) {
+      const more = p.parity > 0 && odd < 0 ? [{ id: "odd", label: `奇数を狙う (残り${p.parity}回)` }, { id: "even", label: `偶数を狙う (残り${p.parity}回)` }] : [];
+      g = await this.ask(p, "roll", title, this.statusText(p) + (odd < 0 ? "" : `\n${odd ? "奇数" : "偶数"}を狙っています`), [
+        { id: "low", label: "弱く振る\n(小さい目が出やすい)" }, { id: "mid", label: "ふつうに振る" }, { id: "high", label: "強く振る\n(大きい目が出やすい)" }, ...more], { fallback: "mid" });
+      if (g !== "odd" && g !== "even") break;
+      odd = g === "odd" ? 1 : 0; p.parity--;
     }
+    const die = () => 1 + this.rand(6);
+    const two = () => { let e; do e = [die(), die()]; while (odd >= 0 && (e[0] + e[1]) % 2 !== odd); return e; };
+    let d = two();
+    if (g !== "mid") { // 【推測】2回振って、合計が狙いに近い方を採用
+      for (let k = this.chance01(p, "aim") ? 3 : 0; k >= 0; k--) { // 【推測】狙いが強く効くと、さらに3回分から選ぶ
+        const e = two(), a = d[0] + d[1], b = e[0] + e[1];
+        if (g === "low" ? b < a : b > a) d = e;
+      }
+    }
+    const opening = this.first(p, "roll"), c = opening ? this.sum(p, "firstDouble") : 0;
+    const lucky = c > 0 && odd !== 1 && d[0] !== d[1] && this.rng() < c;
+    if (lucky) d = [d[0], d[0]];
     await this.ev("dice", { p, d });
+    if (lucky) await this.used(p, "firstDouble", "ダブルに変わった!");
+    if (opening && this.sum(p, "firstMoney")) {
+      const v = Math.round((d[0] + d[1]) * SALARY * this.sum(p, "firstMoney"));
+      p.cash += v; await this.used(p, "firstMoney", `${yen(v)} をもらった!`); await this.ev("money", { p });
+    }
+    if (opening && this.chance01(p, "firstTwice")) { p.diceX2 = true; await this.used(p, "firstTwice", "出目の2倍進む!"); }
     return d;
   }
   statusText(p) {
     return `ターン ${this.round}/${this.maxRounds}  現在地: ${TILES[p.pos].name}\n所持金: ${yen(p.cash)}\n総資産: ${yen(this.assets(p))} (${this.ranking().indexOf(p) + 1}位)`;
   }
   async jailTurn(p) {
-    const opts = [{ id: "roll", label: "サイコロを振る (ダブルで脱出)" }];
-    if (p.cash >= JAIL_FEE) opts.unshift({ id: "pay", label: `${yen(JAIL_FEE)}払って脱出` });
+    const fee = this.jailFee(p), opts = [{ id: "roll", label: "サイコロを振る (ダブルで脱出)" }];
+    if (p.cash >= fee) opts.unshift({ id: "pay", label: `${yen(fee)}払って脱出` });
+    if (p.card === "escape") opts.unshift({ id: "card", label: "脱出カードを使う (無料)" });
     const c = await this.ask(p, "jail", "牢屋", `残り ${p.jail} ターン\n所持金: ${yen(p.cash)}`, opts, { fallback: "roll" });
-    if (c === "pay") { p.jail = 0; p.cash -= JAIL_FEE; await this.ev("money", { p }); }
-    const d = await this.roll(p, c === "pay" ? "脱出! サイコロを振る" : "ダブルを狙う");
-    if (c === "pay" || d[0] === d[1]) {
+    if (c === "pay") { p.jail = 0; p.cash -= fee; await this.ev("money", { p }); }
+    if (c === "card") { p.jail = 0; await this.useCard(p, "牢屋を無料で脱出!"); }
+    const free = c !== "roll";
+    const d = await this.roll(p, free ? "脱出! サイコロを振る" : "ダブルを狙う");
+    const out = free || d[0] === d[1];
+    if (out) {
       p.jail = 0;
       await this.say(`§e${p.name}§r は牢屋を脱出`);
       await this.forward(p, d[0] + d[1]); await this.land(p); // 【推測】脱出時のダブルでは振り直しなし
@@ -137,8 +211,13 @@ export class Game {
     if (!path.length) return;
     const passed = path.includes(0);
     p.pos = path[path.length - 1];
-    await this.ev("move", { p, path });
-    if (passed) { p.laps++; if (salary) { p.cash += SALARY; await this.ev("salary", { p, amount: SALARY }); } }
+    const more = passed && salary && this.first(p, "salary") ? this.sum(p, "firstSalary") : 0;
+    const amount = passed && salary ? Math.round(SALARY * (1 + more)) : 0;
+    if (passed) p.laps++;
+    p.cash += amount;
+    await this.ev("move", { p, path, salary: amount }); // 給料の演出はスタートを踏んだ瞬間に出す
+    if (amount) await this.ev("salary", { p, amount });
+    if (more) await this.used(p, "firstSalary", `最初の給料が ${yen(amount)} に!`);
   }
   async back(p, n) { // 【推測】逆行でスタートを通っても給料なし
     const path = [];
@@ -154,6 +233,7 @@ export class Game {
   async land(p) {
     const i = p.pos, T = TILES[i];
     await this.ev("land", { p, i });
+    await this.stealFrom(p, i);
     switch (T.type) {
       case "start": return this.buildAnywhere(p);
       case "city": case "resort": return this.property(p, i);
@@ -166,42 +246,65 @@ export class Game {
     }
   }
 
+  /** 同じマスにいる相手から所持金の一部を奪う */
+  async stealFrom(p, i) {
+    const rate = this.sum(p, "steal");
+    if (!rate) return;
+    for (const o of this.alive()) {
+      const v = o !== p && o.pos === i ? Math.floor(o.cash * rate) : 0;
+      if (!v) continue;
+      o.cash -= v; p.cash += v;
+      await this.used(p, "steal", `${o.name} から ${yen(v)} を吸い込んだ!`); await this.ev("money", { p, from: o });
+    }
+  }
+
   async property(p, i) {
     const t = this.tiles[i], T = TILES[i];
     if (t.owner >= 0 && t.owner !== p.i) {
       const o = this.players[t.owner];
       let amt = this.toll(i);
       if (p.doubleToll && amt > 0) { p.doubleToll = false; amt *= 2; await this.say("ぼったくり料金! 通行料2倍"); }
-      const ok = amt > 0 ? await this.pay(p, amt, o, `${T.name}の通行料`) : (await this.say(`${T.name}は停電中で通行料なし`), true);
+      amt = Math.round(amt * this.mul(p, "tollPay"));
+      if (amt === 0) await this.say(`${T.name}は停電中で通行料なし`);
+      else if ((p.card === "angel" || p.card === "coupon") && await this.ask(p, "useCard", `${CARDS[p.card].name}カード`, `${T.name}の通行料 ${yen(amt)} を${p.card === "angel" ? "無料" : "半額"}にしますか?\n所持金: ${yen(p.cash)}`, [{ id: "yes", label: "カードを使う" }, { id: "no", label: "使わずに払う" }], { amount: amt, fallback: "yes" }) === "yes") {
+        amt = p.card === "angel" ? 0 : Math.round(amt / 2); await this.useCard(p, amt ? `通行料が半額の ${yen(amt)} に!` : `${T.name}の通行料が無料!`);
+      }
+      else if (this.sum(p, "firstFree") && this.first(p, "toll") && this.chance01(p, "firstFree")) { amt = 0; await this.used(p, "firstFree", `${T.name}の通行料が無料!`); }
+      const ok = amt > 0 ? await this.pay(p, amt, o, `${T.name}の通行料`) : true;
       if (T.kind === "visit") { t.visits = Math.min(3, t.visits + 1); await this.ev("tile", { i }); }
       if (!ok) return;
-      // 買収: 建設費の2倍。観光地とランドマークは不可
-      if (T.type === "resort" || t.b[4] || t.owner !== o.i) return;
-      const cost = this.tileValue(i) * 2;
-      if (p.cash < cost) return;
-      const c = await this.ask(p, "buyout", `${T.name}を買収`, `${o.name} から ${yen(cost)} で買収できます。\n所持金: ${yen(p.cash)}`,
-        [{ id: "yes", label: `買収する (${yen(cost)})` }, { id: "no", label: "やめる" }], { i, cost });
-      if (c !== "yes") return;
-      p.cash -= cost; o.cash += cost; t.owner = p.i;
-      await this.ev("buyout", { p, o, i, cost }); await this.ev("tile", { i });
-      await this.monopoly(p);
-      return this.build(p, i);
+      return this.offerBuyout(p, i, o);
     }
     if (T.kind === "visit" && t.owner === p.i) { t.visits = Math.min(3, t.visits + 1); await this.ev("tile", { i }); }
     return this.build(p, i);
+  }
+  async offerBuyout(p, i, o) {
+    const t = this.tiles[i], T = TILES[i];
+    // 買収: 建設費の2倍。観光地とランドマークは不可
+    if (T.type === "resort" || t.b[4] || t.owner !== o.i) return;
+    const cost = this.buyoutCost(p, i);
+    if (p.cash < cost) return;
+    const c = await this.ask(p, "buyout", `${T.name}を買収`, `${o.name} から ${yen(cost)} で買収できます。\n所持金: ${yen(p.cash)}`,
+      [{ id: "yes", label: `買収する (${yen(cost)})` }, { id: "no", label: "やめる" }], { i, cost });
+    if (c !== "yes") return;
+    p.cash -= cost; o.cash += cost; t.owner = p.i;
+    await this.ev("buyout", { p, o, i, cost }); await this.ev("tile", { i });
+    await this.monopoly(p);
+    await this.build(p, i);
   }
 
   /** 選べる建設の組み合わせ。1周目はビルまで。 */
   bundles(p, i) {
     const T = TILES[i], t = this.tiles[i], out = [];
-    if (T.type === "resort") return t.owner < 0 && p.cash >= T.cost[0] ? [{ id: "0", ks: [0], cost: T.cost[0] }] : [];
+    const one = (k) => { const cost = this.price(p, i, [k]); return p.cash >= cost ? [{ id: String(k), ks: [k], cost }] : []; };
+    if (T.type === "resort") return t.owner < 0 ? one(0) : [];
     if (t.b[4]) return [];
-    if (t.b[1] && t.b[2] && t.b[3]) return p.cash >= T.cost[4] ? [{ id: "4", ks: [4], cost: T.cost[4] }] : [];
+    if (t.b[1] && t.b[2] && t.b[3]) return one(4);
     const free = [1, 2, 3].filter((k) => !t.b[k] && (k < 3 || p.laps >= 1));
     const base = t.owner < 0 ? [0] : [];
     for (let m = 0; m < 1 << free.length; m++) {
       const ks = [...base, ...free.filter((_, q) => m >> q & 1)];
-      const cost = ks.reduce((s, k) => s + T.cost[k], 0);
+      const cost = this.price(p, i, ks);
       if (ks.length && cost <= p.cash) out.push({ id: ks.join(""), ks, cost });
     }
     return out.sort((a, b) => b.cost - a.cost);
@@ -249,7 +352,7 @@ export class Game {
     for (const c of COLORS) {
       const key = `c${c}${p.i}`;
       if (this.hasColor(p.i, c)) {
-        if (!this.reach.has(key)) { this.reach.add(key); await this.say(`§b${p.name} が${COLOR_NAMES[c]}をカラー独占! 通行料2倍`); for (const i of colorTiles(c)) await this.ev("tile", { i, quiet: true }); }
+        if (!this.reach.has(key)) { this.reach.add(key); await this.say(`§b${p.name} が${COLOR_NAMES[c]}をカラー独占! 通行料2倍`); for (const i of colorTiles(c)) await this.ev("tile", { i, quiet: true, raise: true }); }
       } else this.reach.delete(key);
     }
     // あと1マスで勝ちになるとき警告
@@ -258,7 +361,9 @@ export class Game {
       if (s === p.i || (s >= 0 && this.isLandmark(i)) || (s >= 0 && TILES[i].type === "resort")) continue;
       this.tiles[i].owner = p.i; const x = this.winsBy(p.i); this.tiles[i].owner = s;
       const key = `r${p.i}:${i}`;
-      if (x && !this.reach.has(key)) { this.reach.add(key); await this.ev("reach", { p, i, name: x[0] }); }
+      if (x && !this.reach.has(key)) { 
+        this.reach.add(key); await this.ev("reach", { p, i, name: x[0] });
+      }
       else if (!x) this.reach.delete(key);
     }
   }
@@ -309,8 +414,9 @@ export class Game {
     p.cash -= Number(c); let pot = Number(c);
     for (let k = 1; k <= 3; k++) {
       const s = await this.ask(p, "side", `的当て小屋 ${k}回目`, `当たれば ${yen(pot * 2)}`, [{ id: "L", label: "左" }, { id: "R", label: "右" }], { fallback: "L" });
-      const hit = this.pick(["L", "R"]) === s;
-      if (!hit) { await this.ev("bonus", { p, win: false, amount: 0 }); return; }
+      const hit = this.pick(["L", "R"]) === s, lucky = !hit && this.chance01(p, "bonusWin");
+      if (lucky) await this.used(p, "bonusWin", "外れが当たりに変わった!");
+      if (!hit && !lucky) { await this.ev("bonus", { p, win: false, amount: 0 }); return; }
       pot *= 2; await this.ev("bonus", { p, win: true, amount: pot });
       if (k < 3 && await this.ask(p, "bonusNext", "成功!", `いま受け取れば ${yen(pot)}`, [{ id: "go", label: "続ける" }, { id: "take", label: "受け取る" }]) === "take") break;
     }
@@ -319,22 +425,24 @@ export class Game {
   async hostExpo(p, free) {
     const list = this.owned(p);
     if (!list.length) return this.say("都市がないので花火大会は開けません");
-    if (!free && p.cash < EXPO_FEE) return this.say("開催費用が足りません");
+    const fee = free ? 0 : this.expoFee(p);
+    if (p.cash < fee) return this.say("開催費用が足りません");
     const next = Math.min(5, 2 + this.expo.count);
-    const c = await this.ask(p, "expo", "花火大会", `選んだ場所の通行料が ${next}倍 になります${free ? "" : `\n開催費用: ${yen(EXPO_FEE)}`}`,
+    const c = await this.ask(p, "expo", "花火大会", `選んだ場所の通行料が ${next}倍 になります${fee ? `\n開催費用: ${yen(fee)}` : ""}`,
       [...list.map((i) => ({ id: String(i), label: `${TILES[i].name}\nいま ${yen(this.toll(i))}` })), { id: "no", label: "開催しない" }]);
     if (c === "no") return;
-    if (!free) p.cash -= EXPO_FEE;
+    p.cash -= fee;
     const old = this.expo.tile; this.expo = { tile: Number(c), count: this.expo.count + 1 };
     if (old >= 0) await this.ev("tile", { i: old, quiet: true });
-    await this.say(`§d${TILES[this.expo.tile].name}で花火大会を開催! 通行料${this.expoMult()}倍`);
+    await this.ev("expo", { p, i: this.expo.tile, mult: this.expoMult() });
     await this.ev("tile", { i: this.expo.tile });
   }
   async travel(p) {
-    const c = await this.ask(p, "travel", "トロッコ旅行", `${yen(TRAIN_FEE)}で好きなマスへ行けます\n所持金: ${yen(p.cash)}`,
+    const fee = this.trainFee(p);
+    const c = await this.ask(p, "travel", "トロッコ旅行", `${yen(fee)}で好きなマスへ行けます\n所持金: ${yen(p.cash)}`,
       [{ id: "no", label: "行かずにサイコロを振る" }, ...TILES.map((T, i) => ({ id: String(i), label: T.name + this.tag(i) })).filter((o) => Number(o.id) !== TRAIN)], { fallback: "no" });
     if (c === "no") return false;
-    p.cash -= TRAIN_FEE; await this.goto(p, Number(c)); await this.land(p);
+    p.cash -= fee; await this.goto(p, Number(c)); await this.land(p);
     return true;
   }
   tag(i) { const t = this.tiles[i]; return !TILES[i].cost ? "" : t.owner < 0 ? "\n空き地" : `\n${this.players[t.owner].name} / ${yen(this.toll(i))}`; }
@@ -345,7 +453,7 @@ export class Game {
     const e = this.pick(effects), g = this.pick(targets);
     const rank = this.ranking().filter((x) => !x.out);
     const who = { all: this.alive(), others: this.alive().filter((x) => x !== p), last: [rank[rank.length - 1]], first: [rank[0]], me: [p] }[g[0]];
-    await this.ev("card", { p, title: "運命のルーレット", text: `${g[1]}: ${e[1]}` });
+    await this.ev("card", { p, title: "運命のルーレット", text: `${g[1]}: ${e[1]}`, tone: 1 });
     for (const x of who) {
       if (x.out) continue;
       if (e[0] === "off") {
@@ -373,23 +481,32 @@ export class Game {
       ["トロッコ旅行の招待状", "トロッコ旅行マスへ移動。次のターンに旅行できます", true, async () => { await this.goto(p, TRAIN); p.travel = true; }],
       ["都市交換", "自分の都市と相手の都市を交換", mine().length && theirs().length, async () => {
         const a = await choose("都市交換", "渡す都市を選んでください", mine(), "give"), b = await choose("都市交換", "もらう都市を選んでください", theirs(), "take");
-        const o = this.players[this.tiles[b].owner]; this.tiles[a].owner = o.i; this.tiles[b].owner = p.i;
+        const o = this.players[this.tiles[b].owner];
+        if (await this.guarded(o, "都市交換")) return;
+        this.tiles[a].owner = o.i; this.tiles[b].owner = p.i;
         await this.say(`${TILES[a].name} と ${TILES[b].name} を交換`); await this.ev("tile", { i: a }); await this.ev("tile", { i: b });
         await this.monopoly(p); await this.monopoly(o);
       }],
       ["強制売却", "相手の都市を1つ売却させる", theirs().length, async () => {
         const i = await choose("強制売却", "売却させる都市を選んでください", theirs(), "take"), o = this.players[this.tiles[i].owner];
+        if (await this.guarded(o, "強制売却")) return;
         o.cash += this.sellValue(i); await this.release(i); await this.say(`${o.name}の${TILES[i].name}が売却されました`);
       }],
       ["ウィザー襲来", "相手の都市の一番高い建物を壊す", theirs().some((i) => this.tiles[i].b.slice(1).some(Boolean)), async () => {
         const i = await choose("ウィザー襲来", "攻撃する都市を選んでください", theirs().filter((x) => this.tiles[x].b.slice(1).some(Boolean)), "take");
-        await this.destroy(i);
+        if (!await this.guarded(this.players[this.tiles[i].owner], "ウィザー襲来")) await this.destroy(i);
       }],
       ["スタートへ移動", "スタートへ進み、給料と建設ボーナス", true, async () => { await this.goto(p, 0); await this.buildAnywhere(p); }],
       ["的当て小屋へ移動", "的当て小屋で遊べます", true, async () => { await this.goto(p, BONUS); await this.bonus(p); }],
       ["花火大会を開催", "好きな自分の都市で無料開催", this.owned(p).length, () => this.hostExpo(p, true)],
-      ["停電", "相手の都市の通行料が5ターン0", theirs().length, async () => this.blackout(await choose("停電", "対象を選んでください", theirs(), "take"), "off")],
-      ["砂嵐", "相手の都市の通行料が5ターン半額", theirs().length, async () => this.blackout(await choose("砂嵐", "対象を選んでください", theirs(), "take"), "half")],
+      ["停電", "相手の都市の通行料が5ターン0", theirs().length, async () => {
+        const i = await choose("停電", "対象を選んでください", theirs(), "take");
+        if (!await this.guarded(this.players[this.tiles[i].owner], "停電")) await this.blackout(i, "off");
+      }],
+      ["砂嵐", "相手の都市の通行料が5ターン半額", theirs().length, async () => {
+        const i = await choose("砂嵐", "対象を選んでください", theirs(), "take");
+        if (!await this.guarded(this.players[this.tiles[i].owner], "砂嵐")) await this.blackout(i, "half");
+      }],
       ["地震", "どこかの都市の建物が1つ壊れる", this.quakeList().length, () => this.destroy(this.pick(this.quakeList()))],
       ["都市寄付", "自分の都市を1つ相手に渡す", mine().length && this.alive().length > 1, async () => {
         const i = await choose("都市寄付", "寄付する都市を選んでください", mine(), "give");
@@ -401,13 +518,23 @@ export class Game {
         for (const x of this.alive()) if (x !== last && !x.out) await this.pay(x, 100000, last, "募金");
       }],
       ["牢屋行き", "牢屋へ移動", true, () => this.goJail(p)],
-      ["強制収用", "持っている都市の価値の10%を払う", this.owned(p).length, () => this.pay(p, this.owned(p).reduce((s, i) => s + this.tileValue(i), 0) * 0.1, null, "税金")],
+      ["強制収用", "持っている都市の価値の10%を払う", this.owned(p).length, () => this.pay(p, this.owned(p).reduce((s, i) => s + this.tileValue(i), 0) * 0.1 * this.mul(p, "fee"), null, "税金")],
       ["花火大会を見物", "開催中の場所へ移動", this.expo.tile >= 0 && this.expo.tile !== p.pos, async () => { await this.goto(p, this.expo.tile); await this.land(p); }],
       ["ぼったくり料金", "次に払う通行料が2倍", true, async () => { p.doubleToll = true; }],
       ["運命のルーレットへ", "運命のルーレットへ移動", true, async () => { await this.goto(p, ROULETTE); await this.roulette(p); }],
+      ["天使", "通行料の無料か、攻撃の防御に1回使えます", this.items, () => this.giveCard(p, "angel")],
+      ["割引クーポン", "通行料を1回だけ半額にできます", this.items, () => this.giveCard(p, "coupon")],
+      ["シールド", "相手のカード攻撃を1回防ぎます", this.items, () => this.giveCard(p, "shield")],
+      ["脱出", "牢屋から1回だけ無料で出られます", this.items, () => this.giveCard(p, "escape")],
     ].filter((c) => c[2]);
-    const c = this.pick(cards); // 【推測】出る確率はすべて同じ
-    await this.ev("card", { p, title: c[0], text: c[1] });
+    // 0=うれしい 1=ふつう 2=罰
+    /** @type {any[]} */ const good = ["天使", "割引クーポン", "トロッコ旅行の招待状", "ウィザー襲来", "都市交換"];
+    let c = this.pick(cards); // 【推測】出る確率はすべて同じ
+    const opening = this.first(p, "chance"), invite = opening && this.chance01(p, "firstTrain"), lucky = !invite && opening && this.chance01(p, "firstGold"), gold = !invite && (lucky || this.chance01(p, "gold"));
+    if (invite) { c = cards[0]; await this.used(p, "firstTrain", "招待状を引き当てた!"); }
+    if (gold) { c = this.pick(cards.filter((x) => good.includes(x[0]))); await this.used(p, lucky ? "firstGold" : "gold", "良いカードを引き当てた!"); }
+    const tone = good.includes(c[0]) ? 0 : ["都市寄付", "募金", "牢屋行き", "強制収用", "花火大会を見物", "ぼったくり料金", "運命のルーレットへ"].includes(c[0]) ? 2 : 1;
+    await this.ev("card", { p, title: c[0], text: c[1], tone });
     await c[3]();
   }
   quakeList() { return PROPS.filter((i) => TILES[i].type === "city" && !this.tiles[i].b[4] && this.tiles[i].b.slice(1).some(Boolean)); }
