@@ -1,10 +1,12 @@
-import { View, P_HEX } from "./view.js?v=4";
-import { Session, revive, snap } from "./session.js?v=4";
-import { Host, Guest, randomKey } from "./net.js?v=4";
-import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=4";
-import { sfx, sound } from "./sound.js?v=4";
-import { bgm, scene, setBgm, duck } from "./bgm.js?v=4";
-import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=4";
+import { View, P_HEX } from "./view.js?v=5";
+import { Session, revive, snap, TEAM } from "./session.js?v=5";
+import { Host, Guest, randomKey } from "./net.js?v=5";
+import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=5";
+import { sfx, sound } from "./sound.js?v=5";
+import { bgm, scene, setBgm, duck } from "./bgm.js?v=5";
+import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=5";
+import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=5";
+import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=5";
 
 // ---- 小道具 ----
 const $ = (s) => document.querySelector(s), ui = $("#ui"), body = document.body;
@@ -22,6 +24,10 @@ const cleanName = (s, d) => (String(s ?? "").replace(/[\u0000-\u001f§<>]/g, "")
 const ONLINE = $("meta[name=online]").content === "1";
 const cid = disk.get("cid") ?? randomKey(); disk.set("cid", cid);
 let myGear = cleanGear(disk.get("gear"));
+const TEAM_HELP = ["4人で遊びます。準備画面で組み合わせを決めます", "味方の土地は通行料なし。味方の都市に、自分のお金で建て増しもできます", "独占は2人の土地を合わせて数えます", "相手の2人とも破産か、最後に総資産1位の人がいるチームの勝ち。合計の多さではありません"];
+const record = () => loadRec(disk.get("record")), titleOf = (id) => titleById(id)?.name;
+let myTitle = record().show;
+const badge = (t) => h("i", { class: `team t${t}`, "aria-label": TEAM[t][1] }, TEAM[t][0]);
 let myName = disk.get("name") ?? "", fast = disk.get("fast") ?? false; sound.on = disk.get("sound") ?? true; bgm.on = disk.get("bgm") ?? true;
 
 const view = new View($("#view"), tapTile);
@@ -43,6 +49,7 @@ let hostFast = false;
 const pace = () => (document.hidden ? 40 : queue.length > 3 ? 6 : (S.mode === "guest" ? hostFast : fast) ? 2 : 1);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms / pace()));
 function insets() {
+  const sb = $("#stampbtn"); if (sb) sb.style.top = `${$(".hud").offsetHeight + 8}px`;
   const hud = $(".hud"), sh = $(".sheet") ?? $(".panel"), wide = innerHeight <= 520 && innerWidth >= 560;
   view.setInset(hud ? hud.offsetHeight : 0, sh && !wide ? Math.min(sh.offsetHeight, innerHeight * 0.6) : hud ? 46 : 0, sh && wide && hud ? 340 : 0);
 }
@@ -66,7 +73,7 @@ function title() {
       btn("CPUと対戦", () => localLobby(1), "go big"),
       ONLINE && btn("友だちとオンライン対戦", onlineMenu, "gold big"),
       btn("1台をみんなで回して遊ぶ", () => localLobby(2), ONLINE ? "" : "big"),
-      h("div", { class: "row" }, btn("遊び方", help, "quiet"), bgmButton(title, "quiet")),
+      h("div", { class: "row" }, btn("戦績", recordScreen, "quiet"), btn("遊び方", help, "quiet"), bgmButton(title, "quiet")),
       !ONLINE && h("p", { class: "note" }, "離れた友だちとのオンライン対戦は、このページではできません"))));
   view.setInset(innerHeight * 0.2, innerHeight * 0.36);
 }
@@ -78,17 +85,19 @@ function help() {
     h("h3", {}, "都市"), ul("マンション、ビル、ホテルを建てられます。ホテルは2周目から", "3つ全部あるところにもう一度止まるとランドマーク。買収されません", "ほかの人の都市は、通行料を払ったあと建設費の2倍で買収できます", "同じ色をそろえると通行料が2倍"),
     h("h3", {}, "マス"), ul("スタート: 通ると給料30万。ぴったり止まると、好きな自分の都市に建設", "襲撃者の牢屋: 3ターン休み。ダブルか20万で脱出", "花火大会: 5万で、自分の1か所の通行料を最大5倍に", "トロッコ旅行: 次のターンに5万で好きなマスへ", "ダブルでもう一度。3回連続で牢屋へ"),
     h("h3", {}, "装備とカード"), ul("始める前に、キャラ、アイテム4個、サイコロ、オプションを選べます。最初から全部使えます", "能力なしで遊ぶときは、準備画面で「能力」を「なし」にします", "チャンスで引いた天使、割引クーポン、シールド、脱出は1枚だけ持っておけます"),
-    h("h3", {}, "画面"), ul("1本指でなぞると回転、2本指でなぞると移動、広げると拡大", "マスをタップすると値段がわかります"),
+    h("h3", {}, "2対2チーム戦"), ul(...TEAM_HELP),
+    h("h3", {}, "画面"), ul("「スタンプ」を押すと、みんなの画面に気持ちを出せます", "1本指でなぞると回転、2本指でなぞると移動、広げると拡大", "マスをタップすると値段がわかります"),
     btn("とじる", closeModal, "go"));
 }
 
 // ---- 準備画面 ----
 const empty = () => ({ type: "none", name: "" });
+const lobbyBase = (rounds, limit) => ({ rounds, limit, items: disk.get("items") ?? true, teams: false });
 const nameField = (v, set, label = "あなたの名前") => h("label", { class: "field" }, label, h("input", { id: "name", value: v, maxlength: 8, placeholder: "8文字まで", autocomplete: "off", oninput: (e) => set(e.target.value) }));
 const saveName = (v) => { myName = v; disk.set("name", v); };
 function localLobby(humans) {
   S.mode = "local"; const n = cleanName(myName, "プレイヤー1");
-  S.lobby = { rounds: 30, limit: 0, items: disk.get("items") ?? true, seats: [{ type: "human", name: n, gear: myGear }, humans > 1 ? { type: "human", name: "プレイヤー2", gear: randomGear([myGear.char]) } : { type: "cpu" }, { type: humans > 1 ? "none" : "cpu" }, { type: "none" }] };
+  S.lobby = { ...lobbyBase(30, 0), seats: [{ type: "human", name: n, gear: myGear, title: myTitle }, humans > 1 ? { type: "human", name: "プレイヤー2", gear: randomGear([myGear.char]) } : { type: "cpu" }, { type: humans > 1 ? "none" : "cpu" }, { type: "none" }] };
   drawLobby();
 }
 const seg = (label, opts, cur, set) => h("div", { class: "field" }, label, h("div", { class: "seg" }, opts.map(([v, t]) => btn(t, () => { set(v); drawLobby(); }, "", { "aria-pressed": String(v === cur) }))));
@@ -96,11 +105,13 @@ function drawLobby() {
   S.gearFor = null;
   const L = S.lobby, host = S.mode !== "guest", online = S.mode !== "local"; if (!L) return;
   const cpuNo = (k) => L.seats.slice(0, k + 1).filter((s) => s.type === "cpu").length;
+  if (L.teams && host) keepTeams();
   const seats = L.seats.map((s, k) => {
     let main;
     if (s.type === "human" && !online) main = h("input", { value: s.name, maxlength: 8, "aria-label": `${k + 1}人目の名前`, onfocus: (e) => e.target.select(), oninput: (e) => { s.name = e.target.value; if (k === 0) saveName(e.target.value); } });
     else main = h("b", {}, s.type === "human" ? s.name + (k === S.you ? " (あなた)" : "") : s.type === "cpu" ? `CPU${cpuNo(k)}` : online ? "友だちを待っています" : "なし", s.away ? h("small", {}, "接続が切れています。戻るのを待っています") : null);
     const sides = [];
+    if (L.teams) sides.push(host ? btn(badge(s.team), () => { const o = L.seats.findIndex((q, j) => j !== k && q.team !== s.team && j > 0); if (o >= 0) { L.seats[o].team = s.team; s.team = 1 - s.team; } changed(); }, "tm", { "aria-label": `${TEAM[s.team][1]}。押すとチームを入れ替え` }) : badge(s.team));
     if (s.type === "human" && (online ? k === S.you : true)) sides.push(btn("装備", () => gearScreen(k), "gold"));
     if (host && k > 0) {
       const next = online ? { none: "cpu", cpu: "none", human: "none" }[s.type] : { none: "cpu", cpu: "human", human: "none" }[s.type];
@@ -108,9 +119,9 @@ function drawLobby() {
       if (lab) sides.push(btn(lab, () => { L.seats[k] = next === "human" ? { type: "human", name: `プレイヤー${k + 1}`, gear: randomGear(L.seats.map((q) => q.gear?.char)) } : { type: next }; changed(); }));
     }
     const g = s.gear, face = g ? icon(g.char, 40) : h("span");
-    return h("div", { class: "seat" + (s.type === "none" ? " none" : ""), css: css(k) }, h("i"), face, h("div", {}, main, g && h("div", { class: "mini" }, [...(L.items ? g.items : []), g.dice, L.items && g.option].filter(Boolean).map((x) => icon(x, 20)), s.busy && k !== S.you && h("small", {}, "選んでいます")), s.type === "cpu" && L.items && h("small", {}, "装備はおまかせ")), h("div", { class: "sides" }, sides));
+    return h("div", { class: "seat" + (s.type === "none" ? " none" : ""), css: css(k) }, h("i"), face, h("div", {}, main, titleOf(s.title) && h("small", { class: "ttl" }, titleOf(s.title)), g && h("div", { class: "mini" }, [...(L.items ? g.items : []), g.dice, L.items && g.option].filter(Boolean).map((x) => icon(x, 20)), s.busy && k !== S.you && h("small", {}, "選んでいます")), s.type === "cpu" && L.items && h("small", {}, "装備はおまかせ")), h("div", { class: "sides" }, sides));
   });
-  const ok = L.seats.filter((s) => s.type !== "none").length >= 2;
+  const ok = L.seats.filter((s) => s.type !== "none").length >= (L.teams ? 4 : 2);
   screen(h("section", { class: "panel" },
     h("div", { class: "head" }, h("h2", {}, online ? "オンライン対戦の部屋" : "対戦の準備"), btn(online ? "退室" : "もどる", () => (online ? confirmBox("部屋を出ますか?", host ? "部屋がなくなり、友だちも出ることになります。" : "もう一度入るときは、同じ合言葉を使います。", "出る", quit) : title()), "quiet")),
     online && h("div", { class: "word" }, "合言葉", h("b", {}, S.word)),
@@ -118,9 +129,11 @@ function drawLobby() {
     online && h("p", { id: "net" }, netText()),
     h("div", { class: "seats" }, seats),
     host && seg("ターン数", [[10, "10 (短め)"], [20, "20"], [30, "30 (通常)"]], L.rounds, (v) => { L.rounds = v; changed(); }),
+    host && seg("対戦のしかた", [[false, "ひとりずつ"], [true, "2対2チーム戦"]], L.teams, (v) => { L.teams = v; if (v && !online) L.seats.forEach((q, k) => { if (q.type === "none") L.seats[k] = { type: "cpu" }; }); changed(); }),
+    host && L.teams && h("p", { class: "note" }, "陽と月のボタンを押すと、味方が入れ替わります"),
     host && seg("能力(アイテム、サイコロなど)", [[true, "あり"], [false, "なし"]], L.items, (v) => { L.items = v; disk.set("items", v); changed(); }),
-    !host && h("p", {}, `${L.rounds}ターン、能力${L.items ? "あり" : "なし"}。部屋を作った人が始めるのを待っています`),
-    host && btn(ok ? "ゲームスタート" : "2人以上でスタートできます", () => { const w = L.seats.find((q, k) => k > 0 && q.busy && !q.away); if (w) confirmBox("始めますか?", `${w.name}が装備を選んでいます。いま選ばれている装備で始まります。`, "始める", start); else start(); }, "go big", { disabled: !ok })));
+    !host && h("p", {}, `${L.teams ? "2対2チーム戦、" : ""}${L.rounds}ターン、能力${L.items ? "あり" : "なし"}。部屋を作った人が始めるのを待っています`),
+    host && btn(ok ? "ゲームスタート" : L.teams ? "4人そろうとスタートできます(CPUでもOK)" : "2人以上でスタートできます", () => { const w = L.seats.find((q, k) => k > 0 && q.busy && !q.away); if (w) confirmBox("始めますか?", `${w.name}が装備を選んでいます。いま選ばれている装備で始まります。`, "始める", start); else start(); }, "go big", { disabled: !ok })));
   view.setInset(0, innerHeight * 0.55);
 }
 // ---- 装備の選択。変えるたびに保存し、オンラインではそのまま部屋主に送る ----
@@ -148,7 +161,12 @@ function gearScreen(k, tabName = "char") {
     h("div", { class: "gears", "data-tab": tabName }, list.map((x) => btn([icon(x.id, 44), h("span", {}, h("b", {}, x.name), h("small", {}, x.desc)), h("em", {}, has(x.id) ? "✓" : "")], () => tap(x.id), "", { "aria-pressed": String(has(x.id)) })))));
   if (same) $(".gears").scrollTop = top; view.setInset(0, innerHeight * 0.6);
 }
-function changed() { if (S.mode === "host") { S.persist(); castLobby(); } if (S.gearFor != null && S.lobby.seats[S.gearFor]?.type === "human") return; drawLobby(); }
+/** 席の中身が入れ替わってもチームは席に残す */
+let teamPlan = [0, 1, 0, 1];
+function keepTeams() { const q = S.lobby.seats; q.forEach((x, k) => { x.team ??= teamPlan[k]; }); fixTeams(S.lobby); teamPlan = q.map((x) => x.team); }
+/** 席ごとのチームが2人ずつになるようにする */
+function fixTeams(L) { if (L.seats.length === 4 && L.seats.filter((q) => q.team === 0).length === 2 && L.seats.filter((q) => q.team === 1).length === 2) return; L.seats.forEach((q, k) => { q.team = k % 2; }); }
+function changed() { if (S.lobby.teams && S.mode !== "guest") keepTeams(); if (S.mode === "host") { S.persist(); castLobby(); } if (S.gearFor != null && S.lobby.seats[S.gearFor]?.type === "human") return; drawLobby(); }
 
 // ---- オンライン ----
 let netState = "wait";
@@ -184,7 +202,7 @@ const failed = (t) => { quit(); modal(h("h2", {}, "オンライン対戦"), h("p
 
 function host(word, saved) {
   S.mode = "host"; S.you = 0; S.word = word; netState = "wait"; S.token = saved?.token ?? randomKey();
-  S.lobby = saved?.lobby ?? { rounds: 30, limit: 45, items: disk.get("items") ?? true, seats: [{ type: "human", name: cleanName(myName, "部屋主"), gear: myGear }, empty(), empty(), empty()] };
+  S.lobby = saved?.lobby ?? { ...lobbyBase(30, 45), seats: [{ type: "human", name: cleanName(myName, "部屋主"), gear: myGear, title: myTitle }, empty(), empty(), empty()] };
   S.persist = (snap = S.snap) => { S.snap = snap; const v = { mode: "host", word, token: S.token, lobby: S.lobby, snap, at: Date.now() }; tab.set("live2", v); if (snap) disk.set("save2", v); };
   S.persist(saved?.snap ?? null);
   S.net = new Host(word, S.token, { state: onNet, fail: failed, message: fromGuest, gone });
@@ -192,7 +210,7 @@ function host(word, saved) {
   if (!saved?.snap) drawLobby();
 }
 const seatOf = (c) => S.lobby.seats.findIndex((s) => s.type === "human" && s.cid && s.cid === c.cid);
-function castLobby() { for (const c of S.net.conns) if (c.joined) S.net.to(c, { t: "lobby", you: seatOf(c), rounds: S.lobby.rounds, items: S.lobby.items, seats: S.lobby.seats.map(({ type, name, away, gear, busy }) => ({ type, name, away, gear, busy })) }); }
+function castLobby() { for (const c of S.net.conns) if (c.joined) S.net.to(c, { t: "lobby", you: seatOf(c), rounds: S.lobby.rounds, items: S.lobby.items, teams: S.lobby.teams, seats: S.lobby.seats.map(({ type, name, away, gear, busy, title, team }) => ({ type, name, away, gear, busy, title, team })) }); }
 function fromGuest(c, m) {
   const L = S.lobby; if (S.mode !== "host" || !L) return;
   if (m.t === "hello") {
@@ -202,20 +220,21 @@ function fromGuest(c, m) {
       k = S.running ? -1 : L.seats.findIndex((s) => s.type === "none");
       if (k < 0) { S.net.to(c, { t: "no", why: S.running ? "この部屋はもうゲームが始まっています" : "この部屋は満員です" }); return; }
       let n = cleanName(m.name, `プレイヤー${k + 1}`); if (L.seats.some((s) => s.name === n)) n = n.slice(0, 7) + (k + 1);
-      L.seats[k] = { type: "human", name: n, cid: c.cid, gear: cleanGear(m.gear) };
+      L.seats[k] = { type: "human", name: n, cid: c.cid, gear: cleanGear(m.gear), title: titleOf(m.title) && m.title };
     }
     for (const o of S.net.conns) if (o !== c && o.cid === c.cid) { o.cid = null; o.joined = false; } // 古い接続は捨てる
     L.seats[k].away = false; c.joined = true;
     if (S.running) {
       S.session.setAway(k, false); const l = S.session.last;
-      if (l) S.net.to(c, { t: "sync", s: l.s, you: k, ask: S.session.pending ? l : null });
+      if (l) S.net.to(c, { t: "sync", s: l.s, you: k, ask: S.session.pending || l.e?.type === "end" ? l : null });
     } else { sfx("join"); changed(); }
     return;
   }
   const k = seatOf(c); if (!c.joined || k < 1) return;
   if (m.t === "done" && Number.isInteger(m.n)) { c.ack = Math.max(c.ack ?? 0, m.n); if (c.ack >= S.session?.n) c.skip = 0; S.net.onAck?.(); return; }
   if (m.t === "ans" && S.running) S.session.answer(k, m.id, m.v);
-  if (m.t === "gear" && !S.running) { L.seats[k].gear = cleanGear(m.gear); L.seats[k].busy = !!m.busy; changed(); }
+  if (m.t === "gear" && !S.running) { L.seats[k].gear = cleanGear(m.gear); L.seats[k].busy = !!m.busy; if ("title" in m) L.seats[k].title = titleOf(m.title) && m.title; changed(); }
+  if (m.t === "stamp" && S.running) sendStamp(k, m.id);
   if (m.t === "leave") {
     if (S.running) { S.session.setAway(k, true); toast(`${L.seats[k].name}が退出しました。CPUが代わります`); }
     else { L.seats[k] = empty(); changed(); }
@@ -236,11 +255,12 @@ function gone(c) {
 function join(word) {
   S.mode = "guest"; S.word = word; S.lobby = null; netState = "wait"; tab.set("live2", { mode: "guest", word });
   screen(h("section", { class: "panel" }, h("div", { class: "head" }, h("h2", {}, "部屋に入っています"), btn("やめる", quit, "quiet")), h("div", { class: "word" }, "合言葉", h("b", {}, word)), h("p", { id: "net" }, netText())));
-  S.net = new Guest(word, { cid, name: cleanName(myName, ""), gear: myGear }, { state: onNet, fail: failed, message: fromHost });
+  S.net = new Guest(word, { cid, name: cleanName(myName, ""), gear: myGear, title: myTitle }, { state: onNet, fail: failed, message: fromHost });
 }
 function fromHost(m) {
-  if (m.t === "lobby") { queue.length = 0; const was = S.running; S.running = false; S.you = m.you; S.lobby = m; S.ask = null; if (was) { closeModal(); demoBoard(); } if (!was && S.gearFor === S.you) { S.lobby.seats[S.you].gear = myGear; return; } drawLobby(); }
+  if (m.t === "lobby") { queue.length = 0; const was = S.running; S.running = false; S.you = m.you; S.lobby = m; S.ask = null; if (was) { closeModal(); demoBoard(); S.net.send({ t: "gear", gear: myGear, busy: false, title: myTitle }); } if (!was && S.gearFor === S.you) { S.lobby.seats[S.you].gear = myGear; return; } drawLobby(); }
   else if (m.t === "no") failed(m.why);
+  else if (m.t === "stamp") { if (S.running) showStamp(m.i, m.id); }
   else if (m.t === "bye") failed("部屋を作った人が退室しました");
   else if (m.t === "sync") { queue.length = 0; S.you = m.you; enterGame(); apply(revive(m.s), true); if (m.ask) play(m.ask); }
   else if (["ev", "ask", "asked"].includes(m.t)) { if (!S.running) enterGame(); hostFast = !!m.f; play(m).then(() => { if (m.n) S.net?.send({ t: "done", n: m.n }); }); }
@@ -258,7 +278,7 @@ async function begin(snapshot) {
   const L = S.lobby, net = S.mode === "host" ? S.net : null;
   enterGame();
   const s = S.session = new Session({
-    players: L.seats.map((p) => ({ name: p.name, cpu: p.type === "cpu", away: !!p.away, ...cleanGear(p.gear) })), rounds: L.rounds, items: L.items, snapshot, limit: net ? 45 : 0,
+    players: L.seats.map((p) => ({ name: p.name, cpu: p.type === "cpu", away: !!p.away, team: L.teams ? p.team : undefined, ...cleanGear(p.gear) })), rounds: L.rounds, items: L.items, teams: !!L.teams, snapshot, limit: net ? 45 : 0,
     show: play, send: (m) => { m.f = fast; net?.all(m); }, sync: net && syncAll, remote: (p) => !!net && p.i > 0, save: (sn) => { if (S.session === s || !S.session) S.persist(sn); if (!sn) disk.set("save2", null); },
   });
   if (snapshot) { s.game.players.forEach((p, k) => { p.away = !!L.seats[k].away; }); s.last = { s: snapshot }; apply(revive(snapshot), true); }
@@ -275,11 +295,11 @@ function resume(save) {
 function quit() {
   const n = S.net; if (S.mode === "guest") n?.send({ t: "leave" }); if (S.mode === "host") { n?.all({ t: "bye" }); disk.set("save2", null); }
   S.mode = null; S.running = false; S.net = null; S.session?.stop(); S.session = null; S.lobby = null; S.ask = null; S.snap = null; queue.length = 0;
-  setTimeout(() => n?.close(), 250); tab.set("live2", null); if (location.hash) clearHash(); $("#banner").replaceChildren(); $("#ball")?.remove(); $("#cardfx")?.remove(); $("#power")?.remove(); closeModal(); title();
+  setTimeout(() => n?.close(), 250); tab.set("live2", null); if (location.hash) clearHash(); $("#banner").replaceChildren(); $("#ball")?.remove(); $("#cardfx")?.remove(); $("#power")?.remove(); document.querySelectorAll(".stamp").forEach((q) => q.remove()); closeModal(); title();
 }
 function backToLobby() {
   S.session?.stop(); S.session = null; S.running = false; S.snap = null; queue.length = 0; closeModal(); demoBoard();
-  for (const q of S.lobby.seats) if (q.type === "cpu") delete q.gear;
+  for (const q of S.lobby.seats) if (q.type === "cpu") delete q.gear; S.lobby.seats[0].title = myTitle;
   while (S.lobby.seats.length < 4) S.lobby.seats.push(empty()); changed();
 }
 
@@ -306,7 +326,7 @@ async function handle(m) {
   if (m.t === "asked") { if (S.ask?.id === m.id) closeSheet(); $(".wait")?.remove(); return; }
   const g = revive(m.s); apply(g);
   if (m.t === "ask") { if (mine(m.p)) openSheet(m); else { $(".wait")?.remove(); ui.append(h("div", { class: "wait", css: css(m.p) }, `${g.players[m.p].name} が考えています`)); } return; }
-  const e = m.e, p = g.players[e.p], n = p?.name;
+  const e = m.e, p = g.players[e.p], n = p?.name; cpuReact(g, e);
   switch (e.type) {
     case "start": {
       tolls.length = 0; apply(g, true); view.turn = null; view.overview(); shown.forEach((q) => { q.cash = q.assets = 0; }); g.players.forEach((q) => hold.add(q.i)); hud();
@@ -347,7 +367,7 @@ async function handle(m) {
     case "reach": duck(1.4); hud(); sfx("alert"); note(`${n} はあと${TILES[e.i].name}で${e.name}`); alarm(); if (!S.map) view.close(e.i, 3); view.press(e.i, 2); banner(`${e.name}リーチ!`, `${n} はあと ${TILES[e.i].name}`, 1700); await wait(1800); break;
     case "bankrupt": sfx("miss"); note(`${n} が破産しました`); look(p.pos); await wait(300); banner("破産", n, 1600); view.boom(p.pos); sfx("boom"); await view.hide(p.i); await wait(1000); break;
     case "say": say(e.text); await wait(750); break;
-    case "end": await ending(g, e); break;
+    case "end": await ending(g, e, m); break;
   }
 }
 // ---- 演出の部品 ----
@@ -409,13 +429,60 @@ async function showCard(t, text, tone = 1) {
   const e = h("div", { id: "cardfx", role: "status" }, h("div", {}, h("div", { class: "bk" }, "?"), h("div", { class: `fr t${tone}` }, h("b", {}, t), svg, h("p", {}, text)))); body.append(e);
   await wait(750); sfx("ball"); await wait(1500); e.classList.add("bye"); setTimeout(() => e.remove(), 200); await wait(200);
 }
-async function ending(g, e) {
-  const w = g.players[e.winner]; S.ended = true; scene("result"); view.turn = w.i; view.overview(); duck(1.4); sfx("fanfare"); banner(`${w.name} の勝ち!`, e.reason, 3000); tab.set("live2", S.mode === "guest" ? { mode: "guest", word: S.word } : null);
-  view.party(); view.joy(w.i); await wait(3200);
-  const order = [e.winner, ...e.ranking.filter((i) => i !== e.winner)];
-  modal(h("h2", {}, `${w.name} の勝ち!`), h("p", {}, e.reason), h("div", { class: "rank" }, order.map((i, k) => { const p = g.players[i]; return h("div", { css: css(i) }, h("b", {}, `${k + 1}位`), h("b", {}, p.name), h("span", {}, p.out ? "破産" : yen(g.assets(p)))); })),
+async function ending(g, e, m) {
+  const w = g.players[e.winner], wins = e.winners ?? [e.winner], who = g.teams ? TEAM[w.team][1] : w.name; S.ended = true; $("#stamps")?.remove();
+  const fresh = saveRecord(g, m);
+  scene("result"); view.turn = w.i; view.overview(); duck(1.4); sfx("fanfare"); banner(`${who} の勝ち!`, e.reason, 3000); tab.set("live2", S.mode === "guest" ? { mode: "guest", word: S.word } : null);
+  view.party(); wins.forEach((i) => view.joy(i)); await wait(3200);
+  const order = [...wins, ...e.ranking.filter((i) => !wins.includes(i))], row = (i, k) => { const p = g.players[i], t = titleOf(S.lobby?.seats[i]?.title); return h("div", { css: css(i) }, h("b", {}, `${k + 1}位`), h("b", {}, p.name, t && h("small", { class: "ttl" }, t)), h("span", {}, p.out ? "破産" : yen(g.assets(p)))); };
+  modal(h("h2", {}, `${who} の勝ち!`), h("p", {}, e.reason),
+    g.teams ? [w.team, 1 - w.team].map((t, k) => h("div", { class: "rank" }, h("h3", {}, `${TEAM[t][1]} (${k ? "負け" : "勝ち"})`), order.filter((i) => g.players[i].team === t).map((i) => row(i, e.ranking.indexOf(i))))) : h("div", { class: "rank" }, order.map(row)),
+    fresh?.length && h("div", { class: "newt" }, h("b", {}, "新しい称号をもらいました!"), fresh.map((t) => h("span", {}, h("b", {}, t.name), h("small", {}, t.desc)))),
     S.mode === "guest" ? h("p", {}, "部屋を作った人が次のゲームを準備するのを待っています") : btn("もう一度遊ぶ", backToLobby, "go big"), btn(S.mode === "local" ? "タイトルへ" : "部屋を出る", quit, "quiet"));
   $("#modal").dataset.lock = 1;
+}
+
+// ---- スタンプ。ゲームの進行とは別に、届いたらすぐ出す ----
+let stampAt = 0; const stampLast = [];
+function stampPicker() {
+  if ($("#stamps")) return $("#stamps").remove();
+  const e = h("div", { id: "stamps" }, STAMPS.map((x) => btn([stampArt(x), h("small", {}, x.text)], () => { e.remove(); if (Date.now() - stampAt < STAMP_WAIT * 1000) return; stampAt = Date.now(); const i = S.mode === "local" ? (S.g.players[view.turn]?.cpu === false ? view.turn : S.g.players.findIndex((p) => !p.cpu)) : S.you; if (S.mode === "guest") S.net.send({ t: "stamp", id: x.id }); else sendStamp(i, x.id); })));
+  e.style.top = `${$(".hud").offsetHeight + 8}px`; ui.append(e);
+}
+/** 進行役がスタンプを受け付けて全員に配る。連打は受け付けない */
+function sendStamp(i, id) {
+  if (!S.g?.players[i] || !STAMPS.some((x) => x.id === id) || Date.now() - (stampLast[i] ?? 0) < STAMP_WAIT * 1000 - 300) return;
+  stampLast[i] = Date.now(); if (S.mode === "host") S.net.all({ t: "stamp", i, id }); showStamp(i, id);
+}
+function showStamp(i, id) {
+  const x = STAMPS.find((q) => q.id === id), card = document.querySelectorAll(".card")[i]; if (!x || !card || document.hidden) return;
+  $(`.stamp[data-i="${i}"]`)?.remove(); const r = card.getBoundingClientRect(), e = h("div", { class: "stamp", "data-i": i, css: css(i), role: "status", "aria-label": `${S.g.players[i].name}: ${x.text}` }, stampArt(x), h("b", {}, x.text));
+  e.style.left = `${Math.min(innerWidth - 158, r.left + 6)}px`; e.style.top = `${r.bottom + 4}px`; body.append(e); sfx("stamp"); setTimeout(() => e.classList.add("bye"), 2300); setTimeout(() => e.remove(), 2550);
+}
+/** CPUもときどきスタンプで反応する。進行役の端末だけで決める */
+function cpuReact(g, e) {
+  if (S.mode === "guest") return; const q = cpuStamp(g, { ...e, p: g.players[e.p], o: g.players[e.o], to: g.players[e.to] });
+  if (q) setTimeout(() => S.running && sendStamp(q.p.i, q.id), (e.type === "end" ? 3600 : 700) / pace());
+}
+function stampArt(x) {
+  const c = document.createElement("canvas"); c.width = c.height = 16; c.className = "sa"; const q = c.getContext("2d");
+  x.art.forEach((r, y) => [...r].forEach((k, i) => { if (k !== ".") { q.fillStyle = STAMP_COLORS[k]; q.fillRect(i, y, 1, 1); } })); return c;
+}
+
+// ---- 戦績と称号。この端末に残す ----
+/** 終わった試合を1回だけ記録し、新しく取った称号を返す。1台を回して遊んだ試合は、だれの記録か決められないので数えない */
+function saveRecord(g, m) {
+  const hum = g.players.filter((p) => !p.cpu), me = S.mode === "local" ? (hum.length === 1 ? hum[0].i : -1) : S.you; if (me < 0 || !m.stats?.[me]) return null;
+  const seen = disk.get("gids") ?? []; if (seen.includes(m.gid)) return null; disk.set("gids", [...seen, m.gid].slice(-20));
+  const { rec, newTitles } = addGame(record(), { g, me, end: m.e, stats: m.stats }); disk.set("record", rec); myTitle = rec.show; return newTitles;
+}
+const prog = ([a, b]) => (b >= 10000 ? `${short(a)} / ${short(b)}` : `${a} / ${b}`);
+function recordScreen() {
+  const r = record(), got = new Set(r.titles);
+  modal(h("h2", {}, "戦績と称号"), h("table", { class: "tbl" }, summary(r).map(([t, v]) => h("tr", {}, h("td", {}, t), h("td", {}, v)))),
+    h("h3", {}, `称号 ${got.size}/${TITLES.length}`), got.size ? h("p", {}, "取った称号を選ぶと、対戦の部屋と結果で名前にそえて出ます") : h("p", {}, "条件をみたすともらえます"),
+    h("div", { class: "titles" }, TITLES.map((t) => btn([h("b", {}, t.name), h("small", {}, t.desc), !got.has(t.id) && h("small", { class: "pg" }, prog(t.now(r)))].filter(Boolean), () => { r.show = r.show === t.id ? null : t.id; myTitle = r.show; disk.set("record", r); const y = $("#modal>div").scrollTop; recordScreen(); $("#modal>div").scrollTop = y; }, "", { disabled: !got.has(t.id), "aria-pressed": String(myTitle === t.id) }))),
+    h("small", {}, "戦績はこの端末のブラウザに残ります"), btn("とじる", closeModal, "go"));
 }
 
 // ---- 上の情報欄。金額は数字が回って変わる ----
@@ -442,7 +509,9 @@ function hud() {
   const g = S.g, e = $(".hud"); if (!e || !g) return;
   const rk = g.ranking(); rollMoney(); scene(S.ended ? "result" : heat(g) ? "climax" : "play");
   e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(S.map ? "近くを見る" : "全体を見る", toggleMap)),
-    h("div", { class: "cards" }, g.players.map((p) => h("div", { class: `card${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}`, css: css(p.i) }, h("span", { class: "rk" }, p.out ? "×" : `${rk.indexOf(p) + 1}位`), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : ""), p.card && !p.out && h("em", {}, CARDS[p.card].name)), h("span", { class: "mo" }, h("b", {}, p.out ? "破産" : short(shown[p.i].assets)), p.out ? "" : ` 現金${short(shown[p.i].cash)}`)))));
+    h("div", { class: `cards${g.teams ? " teams" : ""}` }, g.players.map((p) => h("div", { class: `card${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}${g.teams ? ` t${p.team}` : ""}`, css: css(p.i) }, h("span", { class: "rk" }, p.out ? "×" : `${rk.indexOf(p) + 1}位`), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : ""), p.card && !p.out && h("em", {}, CARDS[p.card].name)), h("span", { class: "mo" }, h("b", {}, p.out ? "破産" : short(shown[p.i].assets)), p.out ? "" : ` 現金${short(shown[p.i].cash)}`)))));
+  if (g.teams) $(".cards").prepend(...[0, 1].map((t) => h("div", { class: `tsum t${t}` }, badge(t), h("span", {}, TEAM[t][1].replace("チーム", "")), rk[0].team === t && h("em", {}, "リード"), h("b", {}, `計${short(g.teamAssets(t))}`))));
+  $("#stampbtn") ?? ui.append(btn("スタンプ", stampPicker, "", { id: "stampbtn" }));
   insets();
 }
 function toggleMap() { S.map = !S.map; if (S.map) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); hud(); }
@@ -457,7 +526,7 @@ function menu() {
 }
 function assets() {
   const g = S.g;
-  modal(h("h2", {}, "みんなの都市と装備"), h("table", { class: "tbl" }, LINES.map((l, k) => h("tr", {}, h("td", {}, LINE_NAMES[k]), h("td", {}, g.players.map((p) => [p, l.filter((i) => g.tiles[i].owner === p.i).length]).filter((c) => c[1]).map(([p, c]) => `${p.name} ${c}/${l.length}`).join("  ") || "まだいません")))), g.ranking().map((p) => h("div", {}, h("h3", { css: `${css(p.i)};border-left:10px solid var(--c);padding-left:8px` }, `${p.name} 総資産 ${yen(g.assets(p))}`), g.items && h("div", { class: "worn" }, [p.char, ...(p.items ?? []), p.dice, p.option].filter(Boolean).map((x) => h("span", {}, icon(x, 24), h("small", {}, `${gearInfo(x).name}: ${gearInfo(x).desc}`))), p.card && h("span", {}, h("small", {}, `持っているカード: ${CARDS[p.card].name}(${CARDS[p.card].desc})`))), h("table", { class: "tbl" }, g.owned(p).map((i) => h("tr", {}, h("td", {}, (g.tiles[i].b[4] ? "★" : "") + TILES[i].name), h("td", {}, `通行料 ${yen(g.toll(i))}`)))))), btn("とじる", closeModal, "go"));
+  modal(h("h2", {}, "みんなの都市と装備"), h("table", { class: "tbl" }, LINES.map((l, k) => h("tr", {}, h("td", {}, LINE_NAMES[k]), h("td", {}, (g.teams ? [0, 1].map((t) => [TEAM[t][1], l.filter((i) => g.players[g.tiles[i].owner]?.team === t).length]) : g.players.map((p) => [p.name, l.filter((i) => g.tiles[i].owner === p.i).length])).filter((c) => c[1]).map(([n, c]) => `${n} ${c}/${l.length}`).join("  ") || "まだいません")))), g.ranking().map((p) => h("div", {}, h("h3", { css: `${css(p.i)};border-left:10px solid var(--c);padding-left:8px` }, `${p.name} 総資産 ${yen(g.assets(p))}`), g.items && h("div", { class: "worn" }, [p.char, ...(p.items ?? []), p.dice, p.option].filter(Boolean).map((x) => h("span", {}, icon(x, 24), h("small", {}, `${gearInfo(x).name}: ${gearInfo(x).desc}`))), p.card && h("span", {}, h("small", {}, `持っているカード: ${CARDS[p.card].name}(${CARDS[p.card].desc})`))), h("table", { class: "tbl" }, g.owned(p).map((i) => h("tr", {}, h("td", {}, (g.tiles[i].b[4] ? "★" : "") + TILES[i].name), h("td", {}, `通行料 ${yen(g.toll(i))}`)))))), btn("とじる", closeModal, "go"));
 }
 function tapTile(i) {
   if (!S.g || !S.running) return;
@@ -490,7 +559,7 @@ function openSheet(m) {
     const draw = () => {
       chips.replaceChildren(...[0, 1, 2, 3].map((k) => { const has = st.b[k]; return btn([B_NAMES[k], h("small", {}, has ? "建設ずみ" : k === 3 && p.laps < 1 ? "2周目から" : yen(g.price(p, r.i, [k])))], () => { on.has(k) ? on.delete(k) : on.add(k); draw(); }, "", { disabled: has || !can.has(k) || k === 0, "aria-pressed": String(on.has(k)) }); }));
       const b = cur(), cost = g.price(p, r.i, [...on]);
-      sum.replaceChildren(h("span", {}, "費用 ", h("b", {}, yen(cost))), h("span", {}, "通行料 ", h("b", {}, yen(g.toll(r.i, st.b.map((x, k) => x || on.has(k)), p.i)))), h("span", {}, `残り ${cost > p.cash ? "足りません" : yen(p.cash - cost)}`)); ok.disabled = !b;
+      sum.replaceChildren(h("span", {}, "費用 ", h("b", {}, yen(cost))), h("span", {}, "通行料 ", h("b", {}, yen(g.toll(r.i, st.b.map((x, k) => x || on.has(k)), st.owner >= 0 ? st.owner : p.i)))), h("span", {}, `残り ${cost > p.cash ? "足りません" : yen(p.cash - cost)}`)); ok.disabled = !b;
     };
     draw(); parts = [chips, sum, h("div", { class: "row" }, btn("何もしない", () => reply("no"), "quiet big"), ok)];
   } else if (["pickOwn", "expo", "sell", "travel", "give", "take"].includes(r.kind)) {

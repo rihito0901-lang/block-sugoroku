@@ -1,8 +1,9 @@
 // 盤面の3D表示。形も模様もすべてコードで作っている(画像素材なし)。
-import * as T from "./lib/three.module.min.js?v=4";
-import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=4";
-import { DICE, CHARS, diceById } from "./items.js?v=4";
-import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=4";
+import * as T from "./lib/three.module.min.js?v=5";
+import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=5";
+import { DICE, CHARS, diceById } from "./items.js?v=5";
+import { TEAM } from "./session.js?v=5";
+import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=5";
 
 export const P_HEX = ["#e23d3d", "#2f7fe6", "#35b14a", "#f2b01e"];
 const P_DARK = ["#a3141b", "#1450a8", "#12692a", "#8a5a00"];
@@ -101,13 +102,13 @@ export class View {
       const cv = document.createElement("canvas"); cv.width = 1328; cv.height = 160; const tx = tex(cv); tx.anisotropy = 8;
       const m = new T.Mesh(new T.PlaneGeometry(8.3, 1), new T.MeshBasicMaterial({ map: tx, transparent: true, fog: false })), g = new T.Group(); m.rotation.x = -Math.PI / 2; g.add(m); g.position.set(o[0] * (H - 2.72), 0.13, o[1] * (H - 2.72)); g.rotation.y = -Math.PI / 2 * k; this.scene.add(g); return { cv, tx, key: "" };
     });
-    const q = this.signs[s], g = this.g, line = LINES[s], own = line.map((i) => g.tiles[i].owner), key = own.join() + g.players.map((p) => p.name).join("|"); if (q.key === key) return; q.key = key;
+    const q = this.signs[s], g = this.g, line = LINES[s], own = line.map((i) => g.tiles[i].owner), key = own.join() + g.players.map((p) => p.name + p.team).join("|") + g.teams; if (q.key === key) return; q.key = key;
     const x = q.cv.getContext("2d"), px = 160, mid = 664; x.clearRect(0, 0, 1328, 160);
     for (const [k, i] of line.entries()) { // 手前から見ると進む向きは左。マスと同じ位置に色を置く
       const cx = mid + (4 - i % 8) * W * px, a = Math.max(4, cx - 96), b = Math.min(1324, cx + 96); x.fillStyle = "#2b2a33"; x.fillRect(a, 104, b - a, 52); x.fillStyle = own[k] >= 0 ? P_HEX[own[k]] : "#e9e2cf"; x.fillRect(a + 7, 111, b - a - 14, 38);
     }
-    const cnt = g.players.map((p) => [p, own.filter((o) => o === p.i).length]).filter((c) => c[1]); x.font = `900 46px ${FONT}`; x.textBaseline = "middle"; x.textAlign = "left";
-    const head = LINE_NAMES[s], parts = cnt.map(([p, n]) => [`${p.name.slice(0, 5)} ${n}/${line.length}`, P_HEX[p.i], p.i === 3 ? "#3a2500" : "#fff"]), ws = [head, ...parts.map((c) => c[0])].map((t) => x.measureText(t).width + 32), sum = ws.reduce((a, b) => a + b + 10, -10), z = Math.min(1, 1060 / sum);
+    const cnt = (g.teams ? TEAM.map(([, n], t) => [n, own.filter((o) => g.players[o]?.team === t).length, ["#ffe28a", "#33386e"][t], ["#5b3200", "#fff"][t]]) : g.players.map((p) => [p.name.slice(0, 5), own.filter((o) => o === p.i).length, P_HEX[p.i], p.i === 3 ? "#3a2500" : "#fff"])).filter((c) => c[1]); x.font = `900 46px ${FONT}`; x.textBaseline = "middle"; x.textAlign = "left";
+    const head = LINE_NAMES[s], parts = cnt.map(([t, n, bg, fg]) => [`${t} ${n}/${line.length}`, bg, fg]), ws = [head, ...parts.map((c) => c[0])].map((t) => x.measureText(t).width + 32), sum = ws.reduce((a, b) => a + b + 10, -10), z = Math.min(1, 1060 / sum);
     x.save(); x.translate(mid, 48); x.scale(z, z); let at = -sum / 2;
     for (const [k, [t, bg, fg]] of [[head, "#57371e", "#fff"], ...parts].entries()) { x.fillStyle = bg; x.fillRect(at, -40, ws[k], 80); x.fillStyle = fg; x.fillText(t, at + 16, 3); at += ws[k] + 10; }
     x.restore(); q.tx.needsUpdate = true;

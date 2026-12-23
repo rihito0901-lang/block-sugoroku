@@ -1,5 +1,5 @@
 // BGM。曲は bgm/ のファイルを場面ごとに繰り返し再生し、場面が変わるとなめらかに切り替える
-import { audio, onWake } from "./sound.js?v=4";
+import { audio, onWake } from "./sound.js?v=5";
 /** 場面 → 曲。start と end は繰り返す範囲(秒)。ない場面は next の曲を使う */
 export const TRACKS = {
   title: { file: "bgm/lobby.mp3", start: 0.5, end: 83.97825 }, play: { file: "bgm/game.mp3", start: 0.5, end: 93.40322 },

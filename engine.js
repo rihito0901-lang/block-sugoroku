@@ -1,20 +1,38 @@
 // ルール本体。Minecraft APIに依存しないので、Node上でもそのまま動く。
 // 【推測】と書いた箇所は、当時の資料で確認できず補った部分。
-import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=4";
-import { CARDS, gearList } from "./items.js?v=4";
+import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=5";
+import { CARDS, gearList } from "./items.js?v=5";
 
 export const START_MONEY = 2000000, SALARY = 300000, JAIL_FEE = 200000, EXPO_FEE = 50000, TRAIN_FEE = 50000;
 const RESORT_TOLL = [80000, 160000, 320000];
+/**
+ * 2対2のチーム戦。team は 0 か 1。players[].team を省くと、席の順に 0,1,0,1 (赤と黄、青と緑)。
+ * 資料で確かめたこと:
+ *   A = https://namu.wiki/w/모두의마블%20온라인/규칙 (元になったPC版のルール)
+ *   B = https://namu.wiki/w/모두의마블%20for%20kakao (韓国のスマホ版、2016年6月の版)
+ *   - 相手チームの2人とも破産したら勝ち (B)
+ *   - ターン終了時は、総資産が一番多い人のいるチームの勝ち。チームの合計ではない (B)
+ *   - 独占は2人の土地を合わせて早くそろう (Aに、2人で同じかたまりを買うので独占勝利が出やすいとある)
+ *   - 花火大会(元はオリンピック)は味方の土地でも開ける (A)
+ *   - 訪問で通行料が上がる観光地は、味方の訪問も数える (A)
+ *   - シールドで味方の土地は守れない (A)
+ * 日本版のチーム戦のくわしいルールは見つからなかったので、ほかは【推測】と書いて補った。
+ */
+export const TEAM_NAMES = ["赤黄チーム", "青緑チーム"];
 
 class GameOver extends Error {}
 
 export class Game {
   /** io.choose(game, player, request) => option id / io.event(game, event) */
   /** players[] の items(4個までの配列) / dice / char / option は items.js の id。items=false なら能力系(持っておけるカードも)はすべて無効 */
-  constructor({ players, io, rng = Math.random, maxRounds = 30, items = true }) {
-    this.items = items;
+  constructor({ players, io, rng = Math.random, maxRounds = 30, items = true, teams = false }) {
+    this.items = items; this.teams = teams;
     this.io = io; this.rng = rng; this.maxRounds = maxRounds; this.round = 1;
     this.players = players.map((p, i) => ({ ...p, i, cash: START_MONEY, pos: 0, laps: 0, jail: 0, travel: false, doubles: 0, out: false, doubleToll: false, diceX2: false, reverse: false, seen: {}, card: null, parity: 0 }));
+    if (teams) {
+      this.players.forEach((p) => { p.team = p.team === undefined ? p.i % 2 : p.team; });
+      if ([0, 1].some((t) => this.players.filter((p) => p.team === t).length !== 2) || players.length !== 4) throw new Error("チーム戦は2人ずつの4人で始めてください");
+    }
     for (const p of this.players) {
       p.parity = this.sum(p, "parity");
       p.cash = Math.round(START_MONEY * this.mul(p, "startMoney"));
@@ -27,6 +45,19 @@ export class Game {
     this.expo = { tile: -1, count: 0 };
     this.result = null; this.aborted = false; this.reach = new Set();
   }
+  // ---- チーム ----
+  /** 同じ側か。引数は players の番号。個人戦では本人だけ */
+  same(a, b) { return a === b || (this.teams && a >= 0 && b >= 0 && this.players[a].team === this.players[b].team); }
+  /** 味方か(本人は含まない)。引数はプレイヤー */
+  ally(a, b) { return a !== b && this.same(a.i, b.i); }
+  /** 同じ側の番号の一覧。個人戦では本人だけ */
+  side(o) { return this.players.filter((p) => this.same(p.i, o)).map((p) => p.i); }
+  /** 独占の表示に使う名前 */
+  sideName(p) { return this.teams ? TEAM_NAMES[p.team] : p.name; }
+  /** チームの総資産の合計。表示用で、勝敗には使わない */
+  teamAssets(t) { return this.players.filter((p) => p.team === t && !p.out).reduce((s, p) => s + this.assets(p), 0); }
+  /** 自分の土地。チーム戦では、そのあとに味方の土地も並ぶ */
+  usable(p) { return this.side(p.i).sort((a, b) => Number(b === p.i) - Number(a === p.i)).flatMap((o) => this.owned(this.players[o])); }
   // ---- 装備の効果 ----
   /** @returns {any[]} */
   fx(p) { return this.items ? gearList(p).map((x) => x.fx) : []; }
@@ -73,7 +104,7 @@ export class Game {
   tileValue(i) { const t = this.tiles[i]; return t.owner < 0 ? 0 : TILES[i].cost.reduce((s, c, k) => s + (t.b[k] ? c : 0), 0); }
   assets(p) { return p.cash + this.owned(p).reduce((s, i) => s + this.tileValue(i), 0); }
   ranking() { return [...this.players].sort((a, b) => a.out - b.out || this.assets(b) - this.assets(a) || b.cash - a.cash || a.i - b.i); }
-  hasColor(o, c) { return o >= 0 && colorTiles(c).every((i) => this.tiles[i].owner === o); }
+  hasColor(o, c) { return o >= 0 && colorTiles(c).every((i) => this.same(this.tiles[i].owner, o)); }
   expoMult() { return Math.min(5, 1 + this.expo.count); }
   isLandmark(i) { return this.tiles[i].b[4]; }
 
@@ -83,7 +114,7 @@ export class Game {
     if (o < 0) return 0;
     let v;
     if (T.type === "resort") {
-      const n = T.kind === "own" ? RESORTS.filter((r) => TILES[r].kind === "own" && (this.tiles[r].owner === o || r === i)).length : Math.max(1, t.visits);
+      const n = T.kind === "own" ? RESORTS.filter((r) => TILES[r].kind === "own" && (this.same(this.tiles[r].owner, o) || r === i)).length : Math.max(1, t.visits);
       v = RESORT_TOLL[Math.min(3, n) - 1];
     } else {
       v = T.toll.reduce((s, c, k) => s + ((b ?? t.b)[k] ? c : 0), 0);
@@ -106,12 +137,16 @@ export class Game {
     this.check();
     return options.some((o) => o.id === id) ? id : options[options.length - 1].id;
   }
-  finish(p, reason, bonus = 1) { this.result = { winner: p.i, reason, bonus, ranking: this.ranking().map((x) => x.i) }; throw new GameOver(); }
+  finish(p, reason, bonus = 1) { this.result = { winner: p.i, winners: this.side(p.i), team: this.teams ? p.team : null, reason, bonus, ranking: this.ranking().map((x) => x.i) }; throw new GameOver(); }
   abort() { this.aborted = true; }
 
   async run() {
     try {
       this.order = this.shuffle(this.players.map((p) => p.i));
+      if (this.teams) { // 【推測】順番は2つのチームが交互
+        const a = this.order.filter((i) => this.same(i, this.order[0])), b = this.order.filter((i) => !a.includes(i));
+        this.order = [a[0], b[0], a[1], b[1]];
+      }
       for (const i of this.shuffle(PROPS).slice(0, 3)) this.tiles[i].festival = true;
       await this.ev("start", { order: this.order });
       for (this.round = 1; this.round <= this.maxRounds; this.round++) {
@@ -120,7 +155,7 @@ export class Game {
       }
       this.round = this.maxRounds;
       const w = this.ranking()[0];
-      this.finish(w, `${this.maxRounds}ターン終了。総資産1位`);
+      this.finish(w, `${this.maxRounds}ターン終了。総資産1位${this.teams ? "のいるチーム" : ""}`);
     } catch (e) { if (!(e instanceof GameOver)) throw e; }
     if (this.result && !this.aborted) await this.io.event(this, { type: "end", ...this.result });
     return this.result;
@@ -251,7 +286,7 @@ export class Game {
     const rate = this.sum(p, "steal");
     if (!rate) return;
     for (const o of this.alive()) {
-      const v = o !== p && o.pos === i ? Math.floor(o.cash * rate) : 0;
+      const v = !this.same(o.i, p.i) && o.pos === i ? Math.floor(o.cash * rate) : 0;
       if (!v) continue;
       o.cash -= v; p.cash += v;
       await this.used(p, "steal", `${o.name} から ${yen(v)} を吸い込んだ!`); await this.ev("money", { p, from: o });
@@ -260,6 +295,11 @@ export class Game {
 
   async property(p, i) {
     const t = this.tiles[i], T = TILES[i];
+    if (t.owner >= 0 && t.owner !== p.i && this.same(t.owner, p.i)) { // 【推測】味方の土地は通行料なし。自分のお金で建て増しでき、持ち主は変わらない
+      await this.say(`味方の${T.name}。通行料はかかりません`);
+      if (T.kind === "visit") { t.visits = Math.min(3, t.visits + 1); await this.ev("tile", { i }); }
+      return T.type === "city" ? this.build(p, i) : undefined;
+    }
     if (t.owner >= 0 && t.owner !== p.i) {
       const o = this.players[t.owner];
       let amt = this.toll(i);
@@ -315,14 +355,14 @@ export class Game {
     const fresh = t.owner < 0;
     const options = bs.map((b) => {
       const nb = t.b.map((x, k) => x || b.ks.includes(k));
-      return { id: b.id, label: `${b.ks.map((k) => B_NAMES[k]).join("+")}\n${yen(b.cost)} (通行料 ${yen(this.toll(i, nb, p.i))})` };
+      return { id: b.id, label: `${b.ks.map((k) => B_NAMES[k]).join("+")}\n${yen(b.cost)} (通行料 ${yen(this.toll(i, nb, fresh ? p.i : t.owner))})` };
     });
     options.push({ id: "no", label: "何もしない" });
     const note = T.type === "city" && p.laps < 1 ? "\n(ホテルは2周目から)" : "";
     const c = await this.ask(p, "build", fresh ? `${T.name}を購入` : `${T.name}に建設`, `所持金: ${yen(p.cash)}${note}`, options, { i, bundles: bs });
     const b = bs.find((x) => x.id === c);
     if (!b) return false;
-    p.cash -= b.cost; t.owner = p.i;
+    p.cash -= b.cost; if (fresh) t.owner = p.i;
     if (fresh && T.kind === "visit") t.visits = 1;
     for (const k of b.ks) t.b[k] = true;
     await this.ev("build", { p, i, ks: b.ks, cost: b.cost }); await this.ev("tile", { i });
@@ -331,16 +371,16 @@ export class Game {
     return true;
   }
   async buildAnywhere(p) {
-    const list = this.owned(p).filter((i) => TILES[i].type === "city" && this.bundles(p, i).length);
+    const list = this.usable(p).filter((i) => TILES[i].type === "city" && this.bundles(p, i).length); // 【推測】チーム戦では味方の都市にも建てられる
     if (!list.length) return;
-    const c = await this.ask(p, "pickOwn", "スタート到着ボーナス", "自分の都市を1つ選んで建設できます", [
+    const c = await this.ask(p, "pickOwn", "スタート到着ボーナス", `${this.teams ? "自分か味方" : "自分"}の都市を1つ選んで建設できます`, [
       ...list.map((i) => ({ id: String(i), label: `${TILES[i].name}\n通行料 ${yen(this.toll(i))}` })), { id: "no", label: "やめる" }]);
     if (c !== "no") await this.build(p, Number(c));
   }
 
   // ---- 独占 ----
   winsBy(o) {
-    const own = (l) => l.every((i) => this.tiles[i].owner === o);
+    const own = (l) => l.every((i) => this.same(this.tiles[i].owner, o)); // チーム戦では2人の土地を合わせて数える
     if (own(RESORTS)) return ["観光地独占", 5];
     if (LINES.some(own)) return ["ライン独占", 3];
     if (COLORS.filter((c) => this.hasColor(o, c)).length >= 3) return ["トリプル独占", 2];
@@ -352,7 +392,7 @@ export class Game {
     return [...this.reach].some((k) => {
       const m = /^r(\d+):(\d+)$/.exec(k); if (!m) return false;
       const o = Number(m[1]), i = Number(m[2]), t = this.tiles[i], was = t.owner;
-      if (this.players[o].out || was === o || (was >= 0 && (this.isLandmark(i) || TILES[i].type === "resort"))) return false;
+      if (this.side(o).every((k) => this.players[k].out) || this.same(was, o) || (was >= 0 && (this.isLandmark(i) || TILES[i].type === "resort"))) return false;
       t.owner = o; const near = !!this.winsBy(o); t.owner = was;
       return near;
     });
@@ -360,18 +400,19 @@ export class Game {
   async monopoly(p) {
     const w = this.winsBy(p.i);
     if (w) this.finish(p, w[0], w[1]);
+    const lead = this.side(p.i)[0]; // 警告の記録はチームで1つ
     for (const c of COLORS) {
-      const key = `c${c}${p.i}`;
+      const key = `c${c}${lead}`;
       if (this.hasColor(p.i, c)) {
-        if (!this.reach.has(key)) { this.reach.add(key); await this.say(`§b${p.name} が${COLOR_NAMES[c]}をカラー独占! 通行料2倍`); for (const i of colorTiles(c)) await this.ev("tile", { i, quiet: true, raise: true }); }
+        if (!this.reach.has(key)) { this.reach.add(key); await this.say(`§b${this.sideName(p)} が${COLOR_NAMES[c]}をカラー独占! 通行料2倍`); for (const i of colorTiles(c)) await this.ev("tile", { i, quiet: true, raise: true }); }
       } else this.reach.delete(key);
     }
     // あと1マスで勝ちになるとき警告
     for (const i of PROPS) {
       const s = this.tiles[i].owner;
-      if (s === p.i || (s >= 0 && this.isLandmark(i)) || (s >= 0 && TILES[i].type === "resort")) continue;
+      if (this.same(s, p.i) || (s >= 0 && this.isLandmark(i)) || (s >= 0 && TILES[i].type === "resort")) continue;
       this.tiles[i].owner = p.i; const x = this.winsBy(p.i); this.tiles[i].owner = s;
-      const key = `r${p.i}:${i}`;
+      const key = `r${lead}:${i}`;
       if (x && !this.reach.has(key)) { 
         this.reach.add(key); await this.ev("reach", { p, i, name: x[0] });
       }
@@ -392,7 +433,7 @@ export class Game {
     amount = Math.round(amount);
     const total = p.cash + this.owned(p).reduce((s, i) => s + this.sellValue(i), 0);
     if (total < amount) {
-      await this.ev("pay", { p, to, amount, why });
+      await this.ev("pay", { p, to, amount, got: total, why });
       if (to) to.cash += total;
       p.cash = 0; await this.bankrupt(p); return false;
     }
@@ -405,7 +446,7 @@ export class Game {
       await this.say(`§e${p.name}§r は${TILES[i].name}を ${yen(v)} で売却`);
     }
     p.cash -= amount; if (to) to.cash += amount;
-    await this.ev("pay", { p, to, amount, why });
+    await this.ev("pay", { p, to, amount, got: amount, why });
     return true;
   }
   async bankrupt(p) {
@@ -413,7 +454,7 @@ export class Game {
     for (const i of this.owned(p)) await this.release(i); // 【推測】破産者の土地は空き地に戻る
     await this.ev("bankrupt", { p });
     const a = this.alive();
-    if (a.length === 1) this.finish(a[0], "他の全員が破産");
+    if (a.every((x) => this.same(x.i, a[0].i))) this.finish(a[0], this.teams ? "相手チームが全員破産" : "他の全員が破産");
   }
 
   // ---- 特殊マス ----
@@ -434,7 +475,7 @@ export class Game {
     p.cash += pot; await this.ev("money", { p });
   }
   async hostExpo(p, free) {
-    const list = this.owned(p);
+    const list = this.usable(p);
     if (!list.length) return this.say("都市がないので花火大会は開けません");
     const fee = free ? 0 : this.expoFee(p);
     if (p.cash < fee) return this.say("開催費用が足りません");
@@ -486,7 +527,7 @@ export class Game {
   // ---- チャンス(持ち運ぶカードは入れず、その場で効果が出るものだけ) ----
   async chance(p) {
     const mine = () => this.owned(p).filter((i) => TILES[i].type === "city" && !this.tiles[i].b[4]);
-    const theirs = () => PROPS.filter((i) => { const t = this.tiles[i]; return t.owner >= 0 && t.owner !== p.i && TILES[i].type === "city" && !t.b[4]; });
+    const theirs = () => PROPS.filter((i) => { const t = this.tiles[i]; return t.owner >= 0 && !this.same(t.owner, p.i) && TILES[i].type === "city" && !t.b[4]; });
     const choose = (title, body, list, kind) => this.ask(p, kind, title, body, list.map((i) => ({ id: String(i), label: TILES[i].name + this.tag(i) }))).then((x) => Number(x));
     const cards = [
       ["トロッコ旅行の招待状", "トロッコ旅行マスへ移動。次のターンに旅行できます", true, async () => { await this.goto(p, TRAIN); p.travel = true; }],
@@ -509,7 +550,7 @@ export class Game {
       }],
       ["スタートへ移動", "スタートへ進み、給料と建設ボーナス", true, async () => { await this.goto(p, 0); await this.buildAnywhere(p); }],
       ["的当て小屋へ移動", "的当て小屋で遊べます", true, async () => { await this.goto(p, BONUS); await this.bonus(p); }],
-      ["花火大会を開催", "好きな自分の都市で無料開催", this.owned(p).length, () => this.hostExpo(p, true)],
+      ["花火大会を開催", `好きな${this.teams ? "自分か味方" : "自分"}の都市で無料開催`, this.usable(p).length, () => this.hostExpo(p, true)],
       ["停電", "相手の都市の通行料が5ターン0", theirs().length, async () => {
         const i = await choose("停電", "対象を選んでください", theirs(), "take");
         if (!await this.guarded(this.players[this.tiles[i].owner], "停電")) await this.blackout(i, "off");
@@ -519,9 +560,9 @@ export class Game {
         if (!await this.guarded(this.players[this.tiles[i].owner], "砂嵐")) await this.blackout(i, "half");
       }],
       ["地震", "どこかの都市の建物が1つ壊れる", this.quakeList().length, () => this.destroy(this.pick(this.quakeList()))],
-      ["都市寄付", "自分の都市を1つ相手に渡す", mine().length && this.alive().length > 1, async () => {
+      ["都市寄付", "自分の都市を1つ相手に渡す", mine().length && this.alive().some((x) => !this.same(x.i, p.i)), async () => {
         const i = await choose("都市寄付", "寄付する都市を選んでください", mine(), "give");
-        const o = this.alive().filter((x) => x !== p).sort((a, b) => this.assets(a) - this.assets(b))[0]; // 【推測】総資産が一番少ない相手へ
+        const o = this.alive().filter((x) => !this.same(x.i, p.i)).sort((a, b) => this.assets(a) - this.assets(b))[0]; // 【推測】総資産が一番少ない相手へ
         this.tiles[i].owner = o.i; await this.say(`${TILES[i].name}を${o.name}に寄付`); await this.ev("tile", { i }); await this.monopoly(o);
       }],
       ["募金", "全員が最下位の人に10万払う", true, async () => {
