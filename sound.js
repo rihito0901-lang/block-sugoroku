@@ -1,7 +1,10 @@
 // 効果音はすべてその場で合成する
 export const sound = { on: true };
-let ctx;
-const wake = () => { try { ctx ??= new (window.AudioContext ?? window.webkitAudioContext)(); if (ctx.state !== "running") ctx.resume(); } catch { /* 音なしで続ける */ } };
+let ctx; const wakers = [];
+/** BGMと共有する音の出口。最初に触るまでは undefined */
+export const audio = () => ctx;
+export const onWake = (f) => wakers.push(f);
+const wake = () => { try { ctx ??= new (window.AudioContext ?? window.webkitAudioContext)(); ctx.onstatechange ??= () => { if (ctx.state === "running") wakers.forEach((f) => f()); }; if (ctx.state !== "running") ctx.resume().then(() => wakers.forEach((f) => f()), () => {}); } catch { /* 音なしで続ける */ } };
 for (const e of ["pointerup", "keydown"]) addEventListener(e, wake, { passive: true });
 function note(f, at, len = 0.12, vol = 0.12, type = "square", to = f) {
   const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + len);

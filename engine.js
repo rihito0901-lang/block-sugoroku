@@ -1,7 +1,7 @@
 // ルール本体。Minecraft APIに依存しないので、Node上でもそのまま動く。
 // 【推測】と書いた箇所は、当時の資料で確認できず補った部分。
-import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=3";
-import { CARDS, gearList } from "./items.js?v=3";
+import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=4";
+import { CARDS, gearList } from "./items.js?v=4";
 
 export const START_MONEY = 2000000, SALARY = 300000, JAIL_FEE = 200000, EXPO_FEE = 50000, TRAIN_FEE = 50000;
 const RESORT_TOLL = [80000, 160000, 320000];
@@ -345,6 +345,17 @@ export class Game {
     if (LINES.some(own)) return ["ライン独占", 3];
     if (COLORS.filter((c) => this.hasColor(o, c)).length >= 3) return ["トリプル独占", 2];
     return null;
+  }
+  /** 終盤か、誰かが独占まであと1マスか。BGMの切り替えに使う */
+  tension() {
+    if (this.round > this.maxRounds - 3) return true;
+    return [...this.reach].some((k) => {
+      const m = /^r(\d+):(\d+)$/.exec(k); if (!m) return false;
+      const o = Number(m[1]), i = Number(m[2]), t = this.tiles[i], was = t.owner;
+      if (this.players[o].out || was === o || (was >= 0 && (this.isLandmark(i) || TILES[i].type === "resort"))) return false;
+      t.owner = o; const near = !!this.winsBy(o); t.owner = was;
+      return near;
+    });
   }
   async monopoly(p) {
     const w = this.winsBy(p.i);
