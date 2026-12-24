@@ -1,9 +1,9 @@
 // 盤面の3D表示。形も模様もすべてコードで作っている(画像素材なし)。
-import * as T from "./lib/three.module.min.js?v=6";
-import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=6";
-import { DICE, CHARS, diceById } from "./items.js?v=6";
-import { TEAM } from "./session.js?v=6";
-import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=6";
+import * as T from "./lib/three.module.min.js?v=7";
+import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=7";
+import { DICE, CHARS, diceById } from "./items.js?v=7";
+import { TEAM } from "./session.js?v=7";
+import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=7";
 
 export const P_HEX = ["#e23d3d", "#2f7fe6", "#35b14a", "#f2b01e"];
 const P_DARK = ["#a3141b", "#1450a8", "#12692a", "#8a5a00"];
@@ -44,7 +44,7 @@ const patches = (cols, n = 16) => tex(canvas(n, n, (g) => { for (let y = 0; y < 
 
 export class View {
   constructor(el, onTile) {
-    this.el = el; this.onTile = onTile; this.tweens = new Set(); this.labels = new Set(); this.shakeN = 0; this.speed = 1; this.g = null; this.inset = { top: 0, bottom: 0, right: 0 };
+    this.el = el; this.onTile = onTile; this.tweens = new Set(); this.labels = new Set(); this.shakeN = 0; this.speed = 1; this.g = null; this.inset = { top: 0, bottom: 0, left: 0, right: 0 };
     const r = this.r = new T.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; el.append(r.domElement);
     const s = this.scene = new T.Scene(); s.background = new T.Color("#8fd0f5"); s.fog = new T.Fog("#8fd0f5", 60, 130);
@@ -214,7 +214,7 @@ export class View {
     this.el.parentNode.querySelector("#fx").append(el); this.labels.add(l); this.place(l, performance.now());
     setTimeout(() => { this.labels.delete(l); el.remove(); }, l.ms); return l;
   }
-  place(l, now) { const v = l.at.clone().project(this.cam), k = Math.min(1, (now - l.t0) / l.ms), w = l.el.offsetWidth / 2 + 6; l.el.style.transform = `translate(${Math.max(w, Math.min(this.w - w, (v.x + 1) / 2 * this.w))}px,${Math.max(this.ins ? this.ins.top + 26 : 0, (1 - v.y) / 2 * this.h - l.rise * k)}px) translate(-50%,-50%)`; }
+  place(l, now) { const v = l.at.clone().project(this.cam), k = Math.min(1, (now - l.t0) / l.ms), w = l.el.offsetWidth / 2 + 6; l.el.style.transform = `translate(${Math.max(w + (this.ins?.left ?? 0), Math.min(this.w - w - (this.ins?.right ?? 0), (v.x + 1) / 2 * this.w))}px,${Math.max(this.ins ? this.ins.top + 26 : 0, (1 - v.y) / 2 * this.h - l.rise * k)}px) translate(-50%,-50%)`; }
   shake(n = 1) { if (!matchMedia("(prefers-reduced-motion:reduce)").matches) this.shakeN = Math.max(this.shakeN, n); this.moving = 1; }
   /** 行き先の目印が落ちてくる */
   async marker(i, hex) {
@@ -287,7 +287,8 @@ export class View {
   close(i, half = 2.1) { this.mode = i; const p = tilePos(i).multiplyScalar(0.98); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.72, half, p.x, p.z); }
   overview() { this.mode = -1; this.aim(Math.PI / 4, 0.92, 9.9, 0, 0); }
   aim(th, el, half, x, z) { const c = this.goal.th; th += Math.round((c - th) / (2 * Math.PI)) * 2 * Math.PI; this.goal = { th, el, half, x, z }; this.moving = 1; }
-  setInset(top, bottom, right = 0) { if (this.inset.top === top && this.inset.bottom === bottom && this.inset.right === right) return; this.inset = { top, bottom, right }; this.moving = 1; }
+  /** 画面の端で、情報や操作に使っている幅(px)。残りの中央に盤面を合わせる */
+  setInset(top, bottom, left = 0, right = 0) { const q = { top, bottom, left, right }; if (Object.keys(q).every((k) => q[k] === this.inset[k])) return; this.inset = q; this.moving = 1; }
   size() { const w = this.w = this.el.clientWidth || 1, h = this.h = this.el.clientHeight || 1; this.r.setSize(w, h); this.cam.aspect = w / h; this.moving = 1; }
   busy() { return this.tweens.size || this.labels.size || this.moving || this.drag; }
   frame(now, dt) {
@@ -297,10 +298,10 @@ export class View {
     this.ins ??= { ...this.inset }; for (const k in this.inset) { d += Math.abs(this.inset[k] - this.ins[k]) / 50; this.ins[k] += (this.inset[k] - this.ins[k]) * a; }
     this.moving = d > 0.002;
     const tv = Math.tan(Math.PI / 9), free = Math.max(0.3, (this.h - this.ins.top - this.ins.bottom) / this.h);
-    const dist = Math.max(c.half / (tv * this.cam.aspect), c.half * 0.76 / (tv * free));
+    const dist = Math.max(c.half / (tv * Math.max(0.3, (this.w - this.ins.left - this.ins.right) / this.h)), c.half * 0.76 / (tv * free));
     this.dist = dist; this.cam.position.set(c.x + Math.sin(c.th) * Math.cos(c.el) * dist, Math.sin(c.el) * dist, c.z + Math.cos(c.th) * Math.cos(c.el) * dist);
     this.cam.lookAt(c.x, 0, c.z); if (this.shakeN > 0.01) { const z = this.shakeN * dist * 0.012; this.cam.position.x += (Math.random() - 0.5) * z; this.cam.position.y += (Math.random() - 0.5) * z; this.shakeN *= Math.exp(-dt * 7); this.moving = true; } this.scene.fog.near = dist + 14; this.scene.fog.far = dist + 60;
-    this.cam.setViewOffset(this.w, this.h, this.ins.right / 2, (this.ins.bottom - this.ins.top) / 2, this.w, this.h);
+    this.cam.setViewOffset(this.w, this.h, (this.ins.right - this.ins.left) / 2, (this.ins.bottom - this.ins.top) / 2, this.w, this.h);
     this.water.offset.set(now / 26000 % 1, now / 41000 % 1);
     if (this.marked) for (const q of this.tiles) if (q.glow.visible) q.glow.material.opacity = q.sel ? 0.7 : 0.32 + Math.sin(now / 220) * 0.14;
     if (this.turn != null && this.pieces[this.turn]) { this.arrow ??= this.scene.add(this.mesh([[0, 0, 0, 0.1, 0.1, 0.1, "gold"], [0, 0.1, 0, 0.24, 0.1, 0.24, "gold"], [0, 0.2, 0, 0.38, 0.12, 0.38, "gold"]])) && this.scene.children.at(-1); this.arrow.position.copy(this.pieces[this.turn].position).y += 1.15 + Math.sin(now / 200) * 0.07; this.arrow.rotation.y = now / 500; this.arrow.visible = this.pieces[this.turn].visible; } else if (this.arrow) this.arrow.visible = false;

@@ -1,6 +1,6 @@
 // 戦績と称号。Minecraft APIに依存しない純粋な関数だけ。記録はそのままJSONにできる。
 // 使い方: 試合の始めに newStats(g)、イベントごとに track(stats, ev, g)、終わったら addGame(rec, { g, me, end, stats })
-import { yen } from "./board.js?v=6";
+import { yen } from "./board.js?v=7";
 
 export const empty = () => ({
   v: 1, games: 0, wins: 0, streak: 0, bestStreak: 0,      // 試合数、勝利数、いまの連勝、最高の連勝

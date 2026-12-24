@@ -1,7 +1,7 @@
 // ルール本体。Minecraft APIに依存しないので、Node上でもそのまま動く。
 // 【推測】と書いた箇所は、当時の資料で確認できず補った部分。
-import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=6";
-import { CARDS, gearList } from "./items.js?v=6";
+import { TILES, N, JAIL, TRAIN, BONUS, ROULETTE, PROPS, COLORS, RESORTS, LINES, colorTiles, COLOR_NAMES, B_NAMES, yen } from "./board.js?v=7";
+import { CARDS, gearList } from "./items.js?v=7";
 
 export const START_MONEY = 2000000, SALARY = 300000, JAIL_FEE = 200000, EXPO_FEE = 50000, TRAIN_FEE = 50000;
 const RESORT_TOLL = [80000, 160000, 320000];

@@ -1,5 +1,5 @@
 // 装備(キャラ、アイテム、サイコロ、オプション)のデータと絵
-import { ITEMS, DICE, CHARS, OPTIONS, CARDS, MAX_ITEMS, itemById, diceById, charById, optionById } from "./items.js?v=6";
+import { ITEMS, DICE, CHARS, OPTIONS, CARDS, MAX_ITEMS, itemById, diceById, charById, optionById } from "./items.js?v=7";
 
 export const KINDS = [["char", "キャラ", CHARS], ["items", "アイテム", ITEMS], ["dice", "サイコロ", DICE], ["option", "オプション", OPTIONS]];
 const ORDER = [...ITEMS, ...DICE, ...CHARS, ...OPTIONS];

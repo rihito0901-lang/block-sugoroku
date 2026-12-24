@@ -1,12 +1,12 @@
-import { View, P_HEX } from "./view.js?v=6";
-import { Session, revive, snap, TEAM } from "./session.js?v=6";
-import { Host, Guest, randomKey } from "./net.js?v=6";
-import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=6";
-import { sfx, sound } from "./sound.js?v=6";
-import { bgm, scene, setBgm, duck } from "./bgm.js?v=6";
-import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=6";
-import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=6";
-import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=6";
+import { View, P_HEX } from "./view.js?v=7";
+import { Session, revive, snap, TEAM } from "./session.js?v=7";
+import { Host, Guest, randomKey } from "./net.js?v=7";
+import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=7";
+import { sfx, sound } from "./sound.js?v=7";
+import { bgm, scene, setBgm, duck } from "./bgm.js?v=7";
+import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=7";
+import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=7";
+import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=7";
 
 // ---- 小道具 ----
 const $ = (s) => document.querySelector(s), ui = $("#ui"), body = document.body;
@@ -48,10 +48,18 @@ let hostFast = false;
 /** 再生の速さ。参加者は部屋主に合わせ、遅れているときと裏に回っているときは早送りする */
 const pace = () => (document.hidden ? 40 : queue.length > 3 ? 6 : (S.mode === "guest" ? hostFast : fast) ? 2 : 1);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms / pace()));
+/** スマホの横持ち。style.css の横向きの条件と同じにする */
+const LAND = matchMedia("(max-height: 520px) and (min-width: 560px)");
+/** 出ている画面に合わせて、盤面を見せる場所を決める。向きが変わったときも呼ぶ */
 function insets() {
-  const sb = $("#stampbtn"); if (sb) sb.style.top = `${$(".hud").offsetHeight + 8}px`;
-  const hud = $(".hud"), sh = $(".sheet") ?? $(".panel"), wide = innerHeight <= 520 && innerWidth >= 560;
-  view.setInset(hud ? hud.offsetHeight : 0, sh && !wide ? Math.min(sh.offsetHeight, innerHeight * 0.6) : hud ? 46 : 0, sh && wide && hud ? 340 : 0);
+  const hud = $(".hud"), sh = $(".sheet"), panel = $(".panel"), sb = $("#stampbtn"), W = innerWidth, H = innerHeight, land = LAND.matches;
+  let top = 0, bottom = 0, left = 0, right = 0;
+  if (hud) {
+    const y = land ? "" : `${hud.offsetHeight + 8}px`; if (sb) sb.style.top = y; const st = $("#stamps"); if (st) st.style.top = y;
+    if (land) { left = hud.offsetWidth + 6; right = sh ? W - sh.offsetLeft : 0; top = 40; } else { top = hud.offsetHeight; bottom = sh ? Math.min(sh.offsetHeight, H * 0.6) : 46; }
+  } else if (panel) bottom = Math.min(panel.offsetHeight, H * 0.6);
+  else if ($(".title")) { if (land) { right = W - $(".stack").offsetLeft; top = H * 0.24; } else { top = H * 0.2; bottom = H * 0.36; } }
+  body.style.setProperty("--l", `${left}px`); body.style.setProperty("--r", `${right}px`); view.setInset(top, bottom, left, right);
 }
 addEventListener("resize", insets);
 
@@ -75,7 +83,7 @@ function title() {
       btn("1台をみんなで回して遊ぶ", () => localLobby(2), ONLINE ? "" : "big"),
       h("div", { class: "row" }, btn("戦績", recordScreen, "quiet"), btn("遊び方", help, "quiet"), bgmButton(title, "quiet")),
       !ONLINE && h("p", { class: "note" }, "離れた友だちとのオンライン対戦は、このページではできません"))));
-  view.setInset(innerHeight * 0.2, innerHeight * 0.36);
+  insets();
 }
 function help() {
   const ul = (...l) => h("ul", {}, l.map((x) => h("li", {}, x)));
@@ -86,7 +94,7 @@ function help() {
     h("h3", {}, "マス"), ul("スタート: 通ると給料30万。ぴったり止まると、好きな自分の都市に建設", "襲撃者の牢屋: 3ターン休み。ダブルか20万で脱出", "花火大会: 5万で、自分の1か所の通行料を最大5倍に", "トロッコ旅行: 次のターンに5万で好きなマスへ", "ダブルでもう一度。3回連続で牢屋へ"),
     h("h3", {}, "装備とカード"), ul("始める前に、キャラ、アイテム4個、サイコロ、オプションを選べます。最初から全部使えます", "能力なしで遊ぶときは、準備画面で「能力」を「なし」にします", "チャンスで引いた天使、割引クーポン、シールド、脱出は1枚だけ持っておけます"),
     h("h3", {}, "2対2チーム戦"), ul(...TEAM_HELP),
-    h("h3", {}, "画面"), ul("「スタンプ」を押すと、みんなの画面に気持ちを出せます", "1本指でなぞると回転、2本指でなぞると移動、広げると拡大", "マスをタップすると値段がわかります"),
+    h("h3", {}, "画面"), ul("「スタンプ」を押すと、みんなの画面に気持ちを出せます", "1本指でなぞると回転、2本指でなぞると移動、広げると拡大", "マスをタップすると値段がわかります", "スマホを横にすると、横持ち用の配置に変わります"),
     btn("とじる", closeModal, "go"));
 }
 
@@ -122,19 +130,17 @@ function drawLobby() {
     return h("div", { class: "seat" + (s.type === "none" ? " none" : ""), css: css(k) }, h("i"), face, h("div", {}, main, titleOf(s.title) && h("small", { class: "ttl" }, titleOf(s.title)), g && h("div", { class: "mini" }, [...(L.items ? g.items : []), g.dice, L.items && g.option].filter(Boolean).map((x) => icon(x, 20)), s.busy && k !== S.you && h("small", {}, "選んでいます")), s.type === "cpu" && L.items && h("small", {}, "装備はおまかせ")), h("div", { class: "sides" }, sides));
   });
   const ok = L.seats.filter((s) => s.type !== "none").length >= (L.teams ? 4 : 2);
-  screen(h("section", { class: "panel" },
+  screen(h("section", { class: "panel lobby" },
     h("div", { class: "head" }, h("h2", {}, online ? "オンライン対戦の部屋" : "対戦の準備"), btn(online ? "退室" : "もどる", () => (online ? confirmBox("部屋を出ますか?", host ? "部屋がなくなり、友だちも出ることになります。" : "もう一度入るときは、同じ合言葉を使います。", "出る", quit) : title()), "quiet")),
-    online && h("div", { class: "word" }, "合言葉", h("b", {}, S.word)),
-    online && host && btn("友だちにURLを送る", share, "gold"),
-    online && h("p", { id: "net" }, netText()),
+    online && h("div", { class: "inv" }, h("div", { class: "word" }, "合言葉", h("b", {}, S.word)), host && btn("友だちにURLを送る", share, "gold"), h("p", { id: "net" }, netText())),
     h("div", { class: "seats" }, seats),
-    host && seg("ターン数", [[10, "10 (短め)"], [20, "20"], [30, "30 (通常)"]], L.rounds, (v) => { L.rounds = v; changed(); }),
+    h("div", { class: "opts" }, host && seg("ターン数", [[10, "10 (短め)"], [20, "20"], [30, "30 (通常)"]], L.rounds, (v) => { L.rounds = v; changed(); }),
     host && seg("対戦のしかた", [[false, "ひとりずつ"], [true, "2対2チーム戦"]], L.teams, (v) => { L.teams = v; if (v && !online) L.seats.forEach((q, k) => { if (q.type === "none") L.seats[k] = { type: "cpu" }; }); changed(); }),
     host && L.teams && h("p", { class: "note" }, "陽と月のボタンを押すと、味方が入れ替わります"),
     host && seg("能力(アイテム、サイコロなど)", [[true, "あり"], [false, "なし"]], L.items, (v) => { L.items = v; disk.set("items", v); changed(); }),
-    !host && h("p", {}, `${L.teams ? "2対2チーム戦、" : ""}${L.rounds}ターン、能力${L.items ? "あり" : "なし"}`), !host && h("p", { class: "note" }, `スタートできるのは部屋主の${L.seats[0].name}だけです。${L.seats[0].busy ? "いま装備を選んでいます" : "始まるまで待っていてください"}`),
+    !host && h("p", {}, `${L.teams ? "2対2チーム戦、" : ""}${L.rounds}ターン、能力${L.items ? "あり" : "なし"}`), !host && h("p", { class: "note" }, `スタートできるのは部屋主の${L.seats[0].name}だけです。${L.seats[0].busy ? "いま装備を選んでいます" : "始まるまで待っていてください"}`)),
     host && btn(ok ? "ゲームスタート" : L.teams ? "4人そろうとスタートできます(CPUでもOK)" : "2人以上でスタートできます", () => { const w = L.seats.find((q, k) => k > 0 && q.busy && !q.away); if (w) confirmBox("始めますか?", `${w.name}が装備を選んでいます。いま選ばれている装備で始まります。`, "始める", start); else start(); }, "go big", { disabled: !ok })));
-  view.setInset(0, innerHeight * 0.55);
+  insets();
 }
 // ---- 装備の選択。変えるたびに保存し、オンラインではそのまま部屋主に送る ----
 /** 装備を選んでいる間は、ほかの人の画面に「選んでいます」と出す */
@@ -164,7 +170,7 @@ function gearScreen(k, tabName = "char") {
     h("div", { class: "seg" }, KINDS.map(([id, t]) => btn(id === "items" ? `${t} ${g.items.length}/${MAX_ITEMS}` : t, () => gearScreen(k, id), "", { "aria-pressed": String(id === tabName) }))),
     !L.items && h("p", { class: "note" }, tabName === "char" || tabName === "dice" ? "能力なしの設定なので、見た目だけ変わります" : "能力なしの設定なので、この試合では使われません"),
     h("div", { class: "gears", "data-tab": tabName }, list.map((x) => btn([icon(x.id, 44), h("span", {}, h("b", {}, x.name), h("small", {}, x.desc)), h("em", {}, has(x.id) ? "✓" : "")], () => tap(x.id), "", { "aria-pressed": String(has(x.id)) })))));
-  if (same) $(".gears").scrollTop = top; view.setInset(0, innerHeight * 0.6);
+  if (same) $(".gears").scrollTop = top; insets();
 }
 /** 席の中身が入れ替わってもチームは席に残す */
 let teamPlan = [0, 1, 0, 1];
@@ -182,20 +188,20 @@ function onNet(s) { netState = s; const e = $("#net"); if (e) e.textContent = ne
 function onlineMenu() {
   let word = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
   const err = h("p", { class: "err", role: "alert" });
-  const make = h("section", { class: "panel" },
+  const make = h("section", { class: "panel two" },
     h("div", { class: "head" }, h("h2", {}, "友だちとオンライン対戦"), btn("もどる", title, "quiet")),
     nameField(myName, saveName),
     h("label", { class: "field" }, "合言葉", h("input", { id: "word", value: word, maxlength: 16, autocomplete: "off", oninput: (e) => { word = e.target.value; } }), h("small", {}, "作る人は好きな言葉に変えられます。入る人は教わった合言葉を入れてください")),
     err,
     h("div", { class: "row" }, btn("部屋を作る", () => go(host), "gold big"), btn("部屋に入る", () => go(join), "go big")));
   const go = (f) => { word = word.normalize("NFKC").trim(); if (word.length < 4) { err.textContent = "合言葉は4文字以上にしてください"; return; } f(word); };
-  screen(make); view.setInset(0, innerHeight * 0.5);
+  screen(make); insets();
 }
 function joinScreen(word) {
   S.mode = null;
-  screen(h("section", { class: "panel" }, h("h2", {}, "オンライン対戦に招待されています"), h("div", { class: "word" }, "合言葉", h("b", {}, word)), nameField(myName, saveName),
+  screen(h("section", { class: "panel two" }, h("h2", {}, "オンライン対戦に招待されています"), h("div", { class: "word" }, "合言葉", h("b", {}, word)), nameField(myName, saveName),
     h("div", { class: "row" }, btn("やめる", () => { clearHash(); title(); }, "quiet big"), btn("部屋に入る", () => join(word), "go big"))));
-  view.setInset(0, innerHeight * 0.45);
+  insets();
 }
 const clearHash = () => history.replaceState(null, "", location.pathname + location.search);
 async function share() {
@@ -445,9 +451,9 @@ async function ending(g, e, m) {
   view.party(); wins.forEach((i) => view.joy(i)); await wait(3200);
   const order = [...wins, ...e.ranking.filter((i) => !wins.includes(i))], row = (i, k) => { const p = g.players[i], t = titleOf(S.lobby?.seats[i]?.title); return h("div", { css: css(i) }, h("b", {}, `${k + 1}位`), h("b", {}, p.name, t && h("small", { class: "ttl" }, t)), h("span", {}, p.out ? "破産" : yen(g.assets(p)))); };
   modal(h("h2", {}, `${who} の勝ち!`), h("p", {}, e.reason),
-    g.teams ? [w.team, 1 - w.team].map((t, k) => h("div", { class: "rank" }, h("h3", {}, `${TEAM[t][1]} (${k ? "負け" : "勝ち"})`), order.filter((i) => g.players[i].team === t).map((i) => row(i, e.ranking.indexOf(i))))) : h("div", { class: "rank" }, order.map(row)),
+    g.teams ? [w.team, 1 - w.team].map((t, k) => h("div", { class: "rank" }, h("h3", {}, `${TEAM[t][1]} (${k ? "負け" : "勝ち"})`), order.filter((i) => g.players[i].team === t).map((i) => row(i, e.ranking.indexOf(i))))) : h("div", { class: "rank solo" }, order.map(row)),
     fresh?.length && h("div", { class: "newt" }, h("b", {}, "新しい称号をもらいました!"), fresh.map((t) => h("span", {}, h("b", {}, t.name), h("small", {}, t.desc)))),
-    S.mode === "guest" ? h("p", {}, "部屋を作った人が次のゲームを準備するのを待っています") : btn("もう一度遊ぶ", backToLobby, "go big"), btn(S.mode === "local" ? "タイトルへ" : "部屋を出る", quit, "quiet"));
+    h("div", { class: "acts" }, S.mode === "guest" ? h("p", {}, "部屋を作った人が次のゲームを準備するのを待っています") : btn("もう一度遊ぶ", backToLobby, "go big"), btn(S.mode === "local" ? "タイトルへ" : "部屋を出る", quit, "quiet")));
   $("#modal").dataset.lock = 1;
 }
 
@@ -456,7 +462,7 @@ let stampAt = 0; const stampLast = [];
 function stampPicker() {
   if ($("#stamps")) return $("#stamps").remove();
   const e = h("div", { id: "stamps" }, STAMPS.map((x) => btn([stampArt(x), h("small", {}, x.text)], () => { e.remove(); if (Date.now() - stampAt < STAMP_WAIT * 1000) return; stampAt = Date.now(); const i = S.mode === "local" ? (S.g.players[view.turn]?.cpu === false ? view.turn : S.g.players.findIndex((p) => !p.cpu)) : S.you; if (S.mode === "guest") S.net.send({ t: "stamp", id: x.id }); else sendStamp(i, x.id); })));
-  e.style.top = `${$(".hud").offsetHeight + 8}px`; ui.append(e);
+  ui.append(e); insets();
 }
 /** 進行役がスタンプを受け付けて全員に配る。連打は受け付けない */
 function sendStamp(i, id) {
@@ -466,7 +472,8 @@ function sendStamp(i, id) {
 function showStamp(i, id) {
   const x = STAMPS.find((q) => q.id === id), card = document.querySelectorAll(".card")[i]; if (!x || !card || document.hidden) return;
   $(`.stamp[data-i="${i}"]`)?.remove(); const r = card.getBoundingClientRect(), e = h("div", { class: "stamp", "data-i": i, css: css(i), role: "status", "aria-label": `${S.g.players[i].name}: ${x.text}` }, stampArt(x), h("b", {}, x.text));
-  e.style.left = `${Math.min(innerWidth - 158, r.left + 6)}px`; e.style.top = `${r.bottom + 4}px`; body.append(e); sfx("stamp"); setTimeout(() => e.classList.add("bye"), 2300); setTimeout(() => e.remove(), 2550);
+  if (LAND.matches) { e.classList.add("side"); e.style.left = `${r.right + 12}px`; e.style.top = `${Math.max(6, Math.min(innerHeight - 132, r.top - 14))}px`; } else { e.style.left = `${Math.min(innerWidth - 158, r.left + 6)}px`; e.style.top = `${r.bottom + 4}px`; }
+  body.append(e); sfx("stamp"); setTimeout(() => e.classList.add("bye"), 2300); setTimeout(() => e.remove(), 2550);
 }
 /** CPUもときどきスタンプで反応する。進行役の端末だけで決める */
 function cpuReact(g, e) {
@@ -517,7 +524,7 @@ function rollMoney() {
 function hud() {
   const g = S.g, e = $(".hud"); if (!e || !g) return;
   const rk = g.ranking(); rollMoney(); scene(S.ended ? "result" : heat(g) ? "climax" : "play");
-  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(S.map ? "近くを見る" : "全体を見る", toggleMap)),
+  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(S.map ? "近くを見る" : "全体を見る", toggleMap, "map")),
     h("div", { class: `cards${g.teams ? " teams" : ""}` }, g.players.map((p) => h("div", { class: `card${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}${g.teams ? ` t${p.team}` : ""}`, css: css(p.i) }, h("span", { class: "rk" }, p.out ? "×" : `${rk.indexOf(p) + 1}位`), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : ""), p.card && !p.out && h("em", {}, CARDS[p.card].name)), h("span", { class: "mo" }, h("b", {}, p.out ? "破産" : short(shown[p.i].assets)), p.out ? "" : ` 現金${short(shown[p.i].cash)}`)))));
   if (g.teams) $(".cards").prepend(...[0, 1].map((t) => h("div", { class: `tsum t${t}` }, badge(t), h("span", {}, TEAM[t][1].replace("チーム", "")), rk[0].team === t && h("em", {}, "リード"), h("b", {}, `計${short(g.teamAssets(t))}`))));
   $("#stampbtn") ?? ui.append(btn("スタンプ", stampPicker, "", { id: "stampbtn" }));

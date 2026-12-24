@@ -1,9 +1,9 @@
 // ゲームの進行役。端末1台の対戦でも、オンラインの部屋主でも同じものを使う。
 // 画面へは「出来事 + その時点の盤面」のJSONだけを渡すので、参加者の端末でも同じ画面処理が動く。
 // sync(n): n番目の出来事を、ほかの端末も再生し終わるまで待つ
-import { Game } from "./engine.js?v=6";
-import { decide } from "./ai.js?v=6";
-import { newStats, track } from "./records.js?v=6";
+import { Game } from "./engine.js?v=7";
+import { decide } from "./ai.js?v=7";
+import { newStats, track } from "./records.js?v=7";
 
 const P_KEYS = ["name", "i", "cash", "pos", "laps", "jail", "travel", "doubles", "out", "doubleToll", "diceX2", "reverse", "cpu", "away", "items", "dice", "char", "option", "card", "parity", "seen", "team"];
 export const snap = (g) => ({
