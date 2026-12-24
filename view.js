@@ -1,9 +1,9 @@
 // 盤面の3D表示。形も模様もすべてコードで作っている(画像素材なし)。
-import * as T from "./lib/three.module.min.js?v=5";
-import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=5";
-import { DICE, CHARS, diceById } from "./items.js?v=5";
-import { TEAM } from "./session.js?v=5";
-import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=5";
+import * as T from "./lib/three.module.min.js?v=6";
+import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=6";
+import { DICE, CHARS, diceById } from "./items.js?v=6";
+import { TEAM } from "./session.js?v=6";
+import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=6";
 
 export const P_HEX = ["#e23d3d", "#2f7fe6", "#35b14a", "#f2b01e"];
 const P_DARK = ["#a3141b", "#1450a8", "#12692a", "#8a5a00"];

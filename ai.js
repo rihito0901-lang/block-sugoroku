@@ -1,5 +1,5 @@
 // CPUの判断。時間切れや退出時の代打にも使う。
-import { TILES, colorTiles } from "./board.js?v=5";
+import { TILES, colorTiles } from "./board.js?v=6";
 
 export function decide(g, p, r) {
   const ids = r.options.map((o) => o.id), nums = ids.filter((x) => /^\d+$/.test(x)).map(Number);

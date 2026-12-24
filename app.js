@@ -1,12 +1,12 @@
-import { View, P_HEX } from "./view.js?v=5";
-import { Session, revive, snap, TEAM } from "./session.js?v=5";
-import { Host, Guest, randomKey } from "./net.js?v=5";
-import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=5";
-import { sfx, sound } from "./sound.js?v=5";
-import { bgm, scene, setBgm, duck } from "./bgm.js?v=5";
-import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=5";
-import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=5";
-import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=5";
+import { View, P_HEX } from "./view.js?v=6";
+import { Session, revive, snap, TEAM } from "./session.js?v=6";
+import { Host, Guest, randomKey } from "./net.js?v=6";
+import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=6";
+import { sfx, sound } from "./sound.js?v=6";
+import { bgm, scene, setBgm, duck } from "./bgm.js?v=6";
+import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=6";
+import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=6";
+import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=6";
 
 // ---- 小道具 ----
 const $ = (s) => document.querySelector(s), ui = $("#ui"), body = document.body;
@@ -103,16 +103,16 @@ function localLobby(humans) {
 const seg = (label, opts, cur, set) => h("div", { class: "field" }, label, h("div", { class: "seg" }, opts.map(([v, t]) => btn(t, () => { set(v); drawLobby(); }, "", { "aria-pressed": String(v === cur) }))));
 function drawLobby() {
   S.gearFor = null;
-  const L = S.lobby, host = S.mode !== "guest", online = S.mode !== "local"; if (!L) return;
+  const L = S.lobby, host = S.mode === "host" || S.mode === "local", online = S.mode !== "local"; if (!L || !S.mode) return;
   const cpuNo = (k) => L.seats.slice(0, k + 1).filter((s) => s.type === "cpu").length;
   if (L.teams && host) keepTeams();
   const seats = L.seats.map((s, k) => {
     let main;
     if (s.type === "human" && !online) main = h("input", { value: s.name, maxlength: 8, "aria-label": `${k + 1}人目の名前`, onfocus: (e) => e.target.select(), oninput: (e) => { s.name = e.target.value; if (k === 0) saveName(e.target.value); } });
-    else main = h("b", {}, s.type === "human" ? s.name + (k === S.you ? " (あなた)" : "") : s.type === "cpu" ? `CPU${cpuNo(k)}` : online ? "友だちを待っています" : "なし", s.away ? h("small", {}, "接続が切れています。戻るのを待っています") : null);
+    else main = h("b", {}, s.type === "human" ? s.name + (k === S.you ? " (あなた)" : "") : s.type === "cpu" ? `CPU${cpuNo(k)}` : online ? "友だちを待っています" : "なし", s.away ? h("small", {}, "接続が切れています。戻るのを待っています") : online && k === 0 ? h("small", {}, "部屋主") : null);
     const sides = [];
     if (L.teams) sides.push(host ? btn(badge(s.team), () => { const o = L.seats.findIndex((q, j) => j !== k && q.team !== s.team && j > 0); if (o >= 0) { L.seats[o].team = s.team; s.team = 1 - s.team; } changed(); }, "tm", { "aria-label": `${TEAM[s.team][1]}。押すとチームを入れ替え` }) : badge(s.team));
-    if (s.type === "human" && (online ? k === S.you : true)) sides.push(btn("装備", () => gearScreen(k), "gold"));
+    if (s.type === "human" && (online ? k === S.you : true)) sides.push(btn("装備", () => { busy(k, true); gearScreen(k); }, "gold"));
     if (host && k > 0) {
       const next = online ? { none: "cpu", cpu: "none", human: "none" }[s.type] : { none: "cpu", cpu: "human", human: "none" }[s.type];
       const lab = online ? { none: "CPUにする", cpu: "空ける", human: s.away ? "外す" : null }[s.type] : "きりかえ";
@@ -132,11 +132,16 @@ function drawLobby() {
     host && seg("対戦のしかた", [[false, "ひとりずつ"], [true, "2対2チーム戦"]], L.teams, (v) => { L.teams = v; if (v && !online) L.seats.forEach((q, k) => { if (q.type === "none") L.seats[k] = { type: "cpu" }; }); changed(); }),
     host && L.teams && h("p", { class: "note" }, "陽と月のボタンを押すと、味方が入れ替わります"),
     host && seg("能力(アイテム、サイコロなど)", [[true, "あり"], [false, "なし"]], L.items, (v) => { L.items = v; disk.set("items", v); changed(); }),
-    !host && h("p", {}, `${L.teams ? "2対2チーム戦、" : ""}${L.rounds}ターン、能力${L.items ? "あり" : "なし"}。部屋を作った人が始めるのを待っています`),
+    !host && h("p", {}, `${L.teams ? "2対2チーム戦、" : ""}${L.rounds}ターン、能力${L.items ? "あり" : "なし"}`), !host && h("p", { class: "note" }, `スタートできるのは部屋主の${L.seats[0].name}だけです。${L.seats[0].busy ? "いま装備を選んでいます" : "始まるまで待っていてください"}`),
     host && btn(ok ? "ゲームスタート" : L.teams ? "4人そろうとスタートできます(CPUでもOK)" : "2人以上でスタートできます", () => { const w = L.seats.find((q, k) => k > 0 && q.busy && !q.away); if (w) confirmBox("始めますか?", `${w.name}が装備を選んでいます。いま選ばれている装備で始まります。`, "始める", start); else start(); }, "go big", { disabled: !ok })));
   view.setInset(0, innerHeight * 0.55);
 }
 // ---- 装備の選択。変えるたびに保存し、オンラインではそのまま部屋主に送る ----
+/** 装備を選んでいる間は、ほかの人の画面に「選んでいます」と出す */
+function busy(k, on) {
+  const s = S.lobby.seats[k]; s.busy = on;
+  if (S.mode === "guest") S.net.send({ t: "gear", gear: cleanGear(s.gear), busy: on }); else if (S.mode === "host") castLobby();
+}
 function gearScreen(k, tabName = "char") {
   const L = S.lobby; if (!L?.seats[k]) return; S.gearFor = k;
   const seat = L.seats[k], mineSeat = k === (S.mode === "guest" ? S.you : 0), g = cleanGear(seat.gear);
@@ -145,7 +150,7 @@ function gearScreen(k, tabName = "char") {
     if (S.mode === "guest") S.net.send({ t: "gear", gear: n, busy: true }); else if (S.mode === "host") { S.persist(); castLobby(); }
     gearScreen(k, tabName);
   };
-  const done = () => { S.gearFor = null; if (S.mode === "guest") S.net.send({ t: "gear", gear: cleanGear(S.lobby.seats[k].gear), busy: false }); drawLobby(); };
+  const done = () => { S.gearFor = null; busy(k, false); drawLobby(); };
   const [, label, list] = KINDS.find((x) => x[0] === tabName), has = (id) => (tabName === "items" ? g.items.includes(id) : g[tabName] === id);
   const tap = (id) => {
     if (tabName !== "items") return set({ ...g, [tabName]: tabName === "option" && has(id) ? null : id });
@@ -203,9 +208,10 @@ const failed = (t) => { quit(); modal(h("h2", {}, "オンライン対戦"), h("p
 function host(word, saved) {
   S.mode = "host"; S.you = 0; S.word = word; netState = "wait"; S.token = saved?.token ?? randomKey();
   S.lobby = saved?.lobby ?? { ...lobbyBase(30, 45), seats: [{ type: "human", name: cleanName(myName, "部屋主"), gear: myGear, title: myTitle }, empty(), empty(), empty()] };
+  S.lobby.seats[0].busy = false;
   S.persist = (snap = S.snap) => { S.snap = snap; const v = { mode: "host", word, token: S.token, lobby: S.lobby, snap, at: Date.now() }; tab.set("live2", v); if (snap) disk.set("save2", v); };
   S.persist(saved?.snap ?? null);
-  S.net = new Host(word, S.token, { state: onNet, fail: failed, message: fromGuest, gone });
+  const net = S.net = new Host(word, S.token, { state: (s) => S.net === net && onNet(s), fail: (t) => S.net === net && failed(t), message: (c, m) => S.net === net && fromGuest(c, m), gone: (c) => S.net === net && gone(c) });
   S.net.reclaim = !!saved;
   if (!saved?.snap) drawLobby();
 }
@@ -223,7 +229,7 @@ function fromGuest(c, m) {
       L.seats[k] = { type: "human", name: n, cid: c.cid, gear: cleanGear(m.gear), title: titleOf(m.title) && m.title };
     }
     for (const o of S.net.conns) if (o !== c && o.cid === c.cid) { o.cid = null; o.joined = false; } // 古い接続は捨てる
-    L.seats[k].away = false; c.joined = true;
+    L.seats[k].away = false; L.seats[k].busy = false; c.joined = true;
     if (S.running) {
       S.session.setAway(k, false); const l = S.session.last;
       if (l) S.net.to(c, { t: "sync", s: l.s, you: k, ask: S.session.pending || l.e?.type === "end" ? l : null });
@@ -255,7 +261,7 @@ function gone(c) {
 function join(word) {
   S.mode = "guest"; S.word = word; S.lobby = null; netState = "wait"; tab.set("live2", { mode: "guest", word });
   screen(h("section", { class: "panel" }, h("div", { class: "head" }, h("h2", {}, "部屋に入っています"), btn("やめる", quit, "quiet")), h("div", { class: "word" }, "合言葉", h("b", {}, word)), h("p", { id: "net" }, netText())));
-  S.net = new Guest(word, { cid, name: cleanName(myName, ""), gear: myGear, title: myTitle }, { state: onNet, fail: failed, message: fromHost });
+  const net = S.net = new Guest(word, { cid, name: cleanName(myName, ""), gear: myGear, title: myTitle }, { state: (s) => S.net === net && onNet(s), fail: (t) => S.net === net && failed(t), message: (m) => S.net === net && fromHost(m) });
 }
 function fromHost(m) {
   if (m.t === "lobby") { queue.length = 0; const was = S.running; S.running = false; S.you = m.you; S.lobby = m; S.ask = null; if (was) { closeModal(); demoBoard(); S.net.send({ t: "gear", gear: myGear, busy: false, title: myTitle }); } if (!was && S.gearFor === S.you) { S.lobby.seats[S.you].gear = myGear; return; } drawLobby(); }
@@ -268,10 +274,13 @@ function fromHost(m) {
 
 // ---- ゲームの開始と終了 ----
 function start() {
+  // 始められるのは部屋主(または1台で遊ぶとき)だけ。画面の状態がずれていても、ここで必ず止める
+  if (S.running || !S.lobby || (S.mode !== "host" && S.mode !== "local")) return;
   const L = S.lobby; let c = 0;
   L.seats = L.seats.filter((s) => s.type !== "none");
   L.seats.forEach((s, k) => { if (s.type === "cpu") s.gear = randomGear(L.seats.map((q) => q.gear?.char)); s.busy = false; s.name = s.type === "cpu" ? `CPU${++c}` : cleanName(s.name, `プレイヤー${k + 1}`); });
   if (S.mode === "local") S.persist = (snap) => disk.set("save2", snap ? { mode: "local", lobby: L, snap } : null);
+  else castLobby(); // 空席を詰めて席の番号が変わることがあるので、始める前に知らせる
   begin(null);
 }
 async function begin(snapshot) {
@@ -584,7 +593,7 @@ function boot() {
   const live = tab.get("live2"); let word = ""; try { word = decodeURIComponent(location.hash.slice(1)); } catch { /* 壊れたURL */ }
   title();
   if (!ONLINE) return;
-  if (live?.mode === "host") resume(live); else if (live?.mode === "guest" && (!word || word === live.word)) join(live.word); else if (word && word.length <= 40) joinScreen(word);
+  if (live?.mode === "host" && (!word || word === live.word)) resume(live); else if (live?.mode === "guest" && (!word || word === live.word)) join(live.word); else if (word && word.length <= 40) joinScreen(word);
 }
 addEventListener("hashchange", () => { if (S.mode === null) boot(); });
 boot();

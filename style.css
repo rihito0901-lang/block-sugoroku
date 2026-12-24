@@ -122,7 +122,7 @@ body.alarm::after{content:"";position:fixed;inset:0;pointer-events:none;box-shad
 @media(max-height:520px) and (min-width:560px){.sheet.deal{animation:none}#ball{inset:30% 0 auto}#ball b{width:84px;height:84px;font-size:46px}#cardfx>div{scale:.85}}
 @media(prefers-reduced-motion:reduce){#cardfx>div,#ball b,#ball em,.sheet.deal,body.alarm::after{animation:none}}
 /* 装備とカード */
-.ic{display:inline-block;flex:none;background-image:url(icons.png?v=5);background-repeat:no-repeat;image-rendering:pixelated}
+.ic{display:inline-block;flex:none;background-image:url(icons.png?v=6);background-repeat:no-repeat;image-rendering:pixelated}
 .seat{grid-template-columns:14px 40px 1fr auto}.seat>i.ic{align-self:center}
 .sides{display:flex;gap:6px}.sides button{min-height:44px;padding:4px 12px;font-size:14px}
 .mini{display:flex;gap:3px;align-items:center;flex-wrap:wrap;padding-bottom:3px}.mini small{margin-left:4px}
