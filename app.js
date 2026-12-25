@@ -1,12 +1,12 @@
-import { View, P_HEX } from "./view.js?v=8";
-import { Session, revive, snap, TEAM } from "./session.js?v=8";
-import { Host, Guest, randomKey } from "./net.js?v=8";
-import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=8";
-import { sfx, sound } from "./sound.js?v=8";
-import { bgm, scene, setBgm, duck } from "./bgm.js?v=8";
-import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=8";
-import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=8";
-import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=8";
+import { View, P_HEX } from "./view.js?v=9";
+import { Session, revive, snap, TEAM } from "./session.js?v=9";
+import { Host, Guest, randomKey } from "./net.js?v=9";
+import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=9";
+import { sfx, sound } from "./sound.js?v=9";
+import { bgm, scene, setBgm, duck } from "./bgm.js?v=9";
+import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=9";
+import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=9";
+import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=9";
 
 // ---- 小道具 ----
 const $ = (s) => document.querySelector(s), ui = $("#ui"), body = document.body;
@@ -58,9 +58,12 @@ function insets() {
   if (hud) {
     const y = land ? "" : `${hud.offsetHeight + 8}px`; if (sb) sb.style.top = y; const st = $("#stamps"); if (st) st.style.top = y;
     if (!land) { top = hud.offsetHeight; bottom = sh ? Math.min(sh.offsetHeight, H * 0.6) : 46; }
+    else if (S.near && sh) right = W - sh.offsetLeft;
   } else if (panel) bottom = Math.min(panel.offsetHeight, H * 0.6);
   else if ($(".title")) { if (land) { right = W - $(".stack").offsetLeft; top = H * 0.24; } else { top = H * 0.2; bottom = H * 0.36; } }
-  const fixed = !!hud && land; if (!!view.fixed !== fixed) { view.setFixed(fixed); if (hud && S.g) { S.map = false; hudSoon(); if (fixed || S.ask?.pick) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); } }
+  // 盤面の見せ方。縦持ち、横持ちの全体、横持ちの近く。切り替わったら視点を合わせ直す
+  const look = !hud ? "" : !land ? "tall" : S.near ? "near" : "wide"; body.classList.toggle("near", look === "near");
+  if (S.look !== look) { S.look = look; view.release(); view.setFixed(look === "wide"); if (hud && S.g) { S.map = false; hudSoon(); if (view.fixed) view.overview(); else if (S.ask?.pick) view.overview(true); else view.follow(S.g.players[view.turn ?? 0].pos); } }
   body.style.setProperty("--l", `${left}px`); body.style.setProperty("--r", `${right}px`); view.setInset(top, bottom, left, right);
 }
 addEventListener("resize", insets);
@@ -71,7 +74,7 @@ function demoBoard() {
   s.players[1].char = "witch"; s.players[2].char = "archer"; s.players[3].char = "guard";
   const own = (o, l) => { for (const [i, b] of l) { s.tiles[i].owner = o; s.tiles[i].b = [..."01234"].map((k) => b.includes(k)); } };
   own(0, [[1, "0123"], [3, "01"], [31, "01234"]]); own(1, [[10, "012"], [15, "0123"], [14, "0"]]); own(2, [[6, "01234"], [5, "01"], [22, "03"]]); own(3, [[17, "012"], [19, "01"], [26, "0123"]]);
-  view.turn = null; view.setState(revive(s), true); view.mark(); view.overview();
+  view.turn = null; view.setState(revive(s), true); view.mark(); view.release(); view.overview();
 }
 function title() {
   view.clearStash();   S.mode = null; S.g = null; demoBoard();
@@ -96,7 +99,7 @@ function help() {
     h("h3", {}, "マス"), ul("スタート: 通ると給料30万。ぴったり止まると、好きな自分の都市に建設", "襲撃者の牢屋: 3ターン休み。ダブルか20万で脱出", "花火大会: 5万で、自分の1か所の通行料を最大5倍に", "トロッコ旅行: 次のターンに5万で好きなマスへ", "ダブルでもう一度。3回連続で牢屋へ"),
     h("h3", {}, "装備とカード"), ul("始める前に、キャラ、アイテム4個、サイコロ、オプションを選べます。最初から全部使えます", "能力なしで遊ぶときは、準備画面で「能力」を「なし」にします", "チャンスで引いた天使、割引クーポン、シールド、脱出は1枚だけ持っておけます"),
     h("h3", {}, "2対2チーム戦"), ul(...TEAM_HELP),
-    h("h3", {}, "画面"), ul("「スタンプ」を押すと、みんなの画面に気持ちを出せます", "1本指でなぞると回転、2本指でなぞると移動、広げると拡大", "マスをタップすると値段がわかります", "プレイヤーの名前のところをタップすると、その人のアイテム、カード、持っている都市が見られます", "スマホを横にすると、横持ち用の配置に変わります"),
+    h("h3", {}, "画面"), ul("「スタンプ」を押すと、みんなの画面に気持ちを出せます", "1本指でなぞると回転、2本指でなぞると移動、広げると拡大。動かした視点は、「戻す」(縦持ちでは「視点を戻す」)を押すまでそのままです", "横持ちの「近く」「全体」で、コマを追いかける視点と盤面全体の視点を切り替えられます", "マスをタップすると値段がわかります", "プレイヤーの名前のところをタップすると、その人のアイテム、カード、持っている都市が見られます", "スマホを横にすると、横持ち用の配置に変わります"),
     btn("とじる", closeModal, "go"));
 }
 
@@ -301,7 +304,7 @@ async function begin(snapshot) {
   if (snapshot) { s.game.players.forEach((p, k) => { p.away = !!L.seats[k].away; }); s.last = { s: snapshot }; apply(revive(snapshot), true); }
   try { await s.run(); } catch (e) { console.error(e); toast("エラーでゲームが止まりました"); }
 }
-function enterGame() { S.running = true; S.ended = false; got.length = 0; view.clearStash(); hotUntil = 0; scene("play"); S.gearFor = null; S.log = []; S.map = false; queue.length = 0; $("#toast").replaceChildren(); closeModal(); screen(h("div", { class: "hud" })); }
+function enterGame() { S.running = true; S.ended = false; got.length = 0; view.clearStash(); hotUntil = 0; scene("play"); S.gearFor = null; S.log = []; S.map = false; view.release(); queue.length = 0; $("#toast").replaceChildren(); closeModal(); screen(h("div", { class: "hud" })); }
 function resume(save) {
   if (save.mode === "host") {
     if (!ONLINE) return title();
@@ -533,14 +536,18 @@ function rollMoney() {
 function hud() {
   const g = S.g, e = $(".hud"); if (!e || !g) return;
   const rk = g.ranking(); rollMoney(); scene(S.ended ? "result" : heat(g) ? "climax" : "play");
-  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(view.fixed ? "全体" : S.map ? "近くを見る" : "全体を見る", toggleMap, "map")),
+  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(view.keep ? (LAND.matches ? "戻す" : "視点を戻す") : LAND.matches ? (S.near ? "全体" : "近く") : S.map ? "近くを見る" : "全体を見る", toggleMap, "map")),
     h("div", { class: `cards${g.teams ? " teams" : ""}` }, g.players.map((p) => h("div", { role: "button", tabindex: "0", "data-p": p.i, "aria-label": `${p.name}の装備と都市を見る`, class: `card s${slotOf(p.i)}${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}${g.teams ? ` t${p.team}` : ""}`, css: css(p.i) }, h("span", { class: "face" }, icon(p.char ?? "builder", 44), g.teams && badge(p.team)), h("span", { class: "rk" }, h("b", {}, p.out ? "×" : rk.indexOf(p) + 1), p.out ? "" : "位"), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : ""), p.card && !p.out && h("em", {}, CARDS[p.card].name)), h("span", { class: "mo" }, p.out ? h("b", {}, "破産") : moneyEls(shown[p.i])), got[p.i] && !p.out && h("span", { class: "recv" }, h("b", {}, yen(Math.floor(got[p.i].v / 10) * 10)), h("i", {}))))));
   if (g.teams) $(".cards").prepend(...[0, 1].map((t) => h("div", { class: `tsum t${t}` }, badge(t), h("span", {}, TEAM[t][1].replace("チーム", "")), rk[0].team === t && h("em", {}, "リード"), h("b", {}, `計${short(g.teamAssets(t))}`))));
   g.players.forEach((p) => view.setStash(p.i, slotOf(p.i), p.out ? 0 : shown[p.i].cash));
   $("#stampbtn") ?? ui.append(btn([stampArt(STAMPS[0]), h("span", {}, "スタンプ")], stampPicker, "", { id: "stampbtn", "aria-label": "スタンプ" }));
   insets();
 }
-function toggleMap() { if (view.fixed) return view.overview(); S.map = !S.map; if (S.map) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); hud(); }
+/** 視点のボタン。自分で動かしたあとは元の視点に戻し、そうでなければ全体と近くを切り替える */
+view.onKeep = hudSoon;
+function toggleMap() {
+  if (view.keep) view.release(); else if (LAND.matches) { S.near = !S.near; return insets(); } else S.map = !S.map;
+  if (view.fixed) view.overview(); else if (S.ask?.pick) view.overview(true); else if (S.map) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); hud(); }
 function menu() {
   const g = S.g, L = S.log.slice(-8).reverse();
   modal(h("h2", {}, "メニュー"),
@@ -605,7 +612,7 @@ function openSheet(m) {
     const box = h("div", { class: "list" }), ok = btn("ここにする", () => reply(String(S.ask.sel)), "go big", { disabled: true });
     const pick = (i) => { S.ask.sel = i; view.mark(list, i); ok.disabled = false; for (const b of box.children) { const y = b.dataset.i === String(i); b.setAttribute("aria-pressed", String(y)); if (y) b.scrollIntoView({ block: "nearest" }); } };
     box.append(...list.map((i) => btn(label(String(i)), () => pick(i), "", { "data-i": i })));
-    Object.assign(S.ask, { pick, list }); view.overview(); view.mark(list);
+    Object.assign(S.ask, { pick, list }); view.overview(!view.fixed && !S.map); view.mark(list);
     parts = [h("p", {}, r.body), box, h("div", { class: "row" }, no && btn(no.label, () => reply("no"), "quiet big"), ok)];
   } else {
     const os = r.options, held = ["useCard", "guardCard"].includes(r.kind); if (r.kind === "guardCard") { sfx("alert"); alarm(1); }

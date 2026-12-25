@@ -120,7 +120,7 @@ body.alarm::after{content:"";position:fixed;inset:0;pointer-events:none;box-shad
 @keyframes deal{from{transform:translate(-50%,60%) rotate(-14deg) scale(.6);opacity:0}}
 @media(prefers-reduced-motion:reduce){#cardfx>div,#ball b,#ball em,.sheet.deal,body.alarm::after{animation:none}}
 /* 装備とカード */
-.ic{display:inline-block;flex:none;background-image:url(icons.png?v=8);background-repeat:no-repeat;image-rendering:pixelated}
+.ic{display:inline-block;flex:none;background-image:url(icons.png?v=9);background-repeat:no-repeat;image-rendering:pixelated}
 .seat{grid-template-columns:14px 40px 1fr auto}.seat>i.ic{align-self:center}
 .sides{display:flex;gap:6px}.sides button{min-height:44px;padding:4px 12px;font-size:14px}
 .mini{display:flex;gap:3px;align-items:center;flex-wrap:wrap;padding-bottom:3px}.mini small{margin-left:4px}
@@ -208,6 +208,7 @@ body.alarm::after{content:"";position:fixed;inset:0;pointer-events:none;box-shad
 body.sheeted .bar p,body.sheeted .tsum{display:none}
 .sheet{--cw:clamp(196px,calc((100vw - var(--sl) - var(--sr))*.315),270px);left:calc(50% + (var(--sl) - var(--sr))/2);top:50%;bottom:auto;transform:translate(-50%,-50%);width:clamp(236px,calc(100vw - var(--sl) - var(--sr) - 2*var(--cw) - 14px),330px);max-height:calc(100% - 12px);border:4px solid var(--c);border-radius:12px;padding:8px 10px;gap:6px;animation:none;box-shadow:0 4px 0 #0005}.sheet.deal{animation:popin .18s ease-out}@keyframes popin{from{transform:translate(-50%,-50%) scale(.8);opacity:0}}
 .sheet>div:has(>h2){display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}.tn{display:block;font-size:12px;font-weight:800;white-space:nowrap}
+body.near .sheet{left:auto;right:calc(var(--sr) + 60px);transform:translateY(-50%)}body.near .sheet.deal{animation:popnear .18s ease-out}@keyframes popnear{from{transform:translateY(-50%) scale(.8);opacity:0}}body.near .bar p{top:20px}body.near .tsum{top:40px}
 .sheet:has(#roll)>p,.sheet:has(#roll) h2,.sheet:has(.list) .tn{display:none}.sheet:has(#roll){width:236px}.sheet #roll{min-height:48px}.sheet:has(#roll) .row button{min-height:44px;font-size:12.5px;padding:2px;white-space:nowrap;letter-spacing:-.03em}.sheet .row .big{font-size:15px;white-space:nowrap}.card.s2 .face .team,.card.s3 .face .team{right:auto;left:-5px}.card .face .team{grid-area:auto!important}body:has(.total) .bar p,body:has(.total) .tsum{display:none}.gauge{height:30px;line-height:24px;font-size:13px}
 .sheet h2{font-size:17px}.sheet p{font-size:13px;line-height:1.35}.sheet button{min-height:46px;padding:4px 6px;font-size:14px}.sheet .big{min-height:54px;font-size:17px}
 .sheet .chips{grid-template-columns:repeat(2,minmax(0,1fr))}.sum{font-size:13px;gap:2px 8px}.sum b{font-size:15px}.sheet .list{display:flex;max-height:none;overflow-x:auto;overflow-y:hidden;gap:5px;padding:2px 2px 6px}.sheet .list button{flex:0 0 116px}.sheet .list:not(:has([data-i])){display:grid;grid-template-columns:1fr;overflow:visible}.sheet .list button{font-size:12px;padding:4px 6px}

@@ -1,9 +1,9 @@
 // 盤面の3D表示。形も模様もすべてコードで作っている(画像素材なし)。
-import * as T from "./lib/three.module.min.js?v=8";
-import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=8";
-import { DICE, CHARS, diceById } from "./items.js?v=8";
-import { TEAM } from "./session.js?v=8";
-import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=8";
+import * as T from "./lib/three.module.min.js?v=9";
+import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=9";
+import { DICE, CHARS, diceById } from "./items.js?v=9";
+import { TEAM } from "./session.js?v=9";
+import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=9";
 
 export const P_HEX = ["#e23d3d", "#2f7fe6", "#35b14a", "#f2b01e"];
 const P_DARK = ["#a3141b", "#1450a8", "#12692a", "#8a5a00"];
@@ -300,7 +300,8 @@ export class View {
   /** 広場(サイコロとお金のやりとり)を写す */
   arena(i, half = 3.7) { if (this.fixed) return this.overview(); this.mode = -2; const p = tilePos(i).multiplyScalar(0.1); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.98, half, p.x, p.z); }
   close(i, half = 2.1) { if (this.fixed) return this.lean(i, 7.4, 0.3); this.mode = i; const p = tilePos(i).multiplyScalar(0.98); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.72, half, p.x, p.z); }
-  overview() { this.mode = -1; if (this.fixed) this.aim(Math.PI / 4, 0.54, 9.6, 0.45, 0.45); else this.aim(Math.PI / 4, 0.92, 9.9, 0, 0); }
+  /** force: 近くを追っている途中に、選ぶマスを見せるため一時的に全体を映す */
+  overview(force = false) { this.mode = -1; this.force = force; if (this.fixed) this.aim(Math.PI / 4, 0.54, 9.6, 0.45, 0.45); else this.aim(Math.PI / 4, 0.92, 9.9, 0, 0); }
   /** 札束の置き場所。画面の四隅の情報のそば。slot: 0左下 1左上 2右上 3右下 */
   stashPos(slot) { const o = OUT[slot]; return tilePos([5, 11, 21, 27][slot]).add(new T.Vector3(o[0] * 2.5, 0, o[1] * 2.5)).setY(-0.74); }
   /** 持ち金に合わせて札束の山を作り直す */
@@ -313,7 +314,13 @@ export class View {
   clearStash() { for (const m of this.stacks ?? []) if (m) { this.scene.remove(m); m.geometry.dispose(); } this.stacks = []; this.stashAt = []; }
   /** お金の出入りする場所。横持ちでは札束の山、縦持ちではコマ */
   wallet(seat) { return (this.fixed && this.stashAt?.[seat] || this.pieces[seat].position).clone(); }
-  aim(th, el, half, x, z) { const c = this.goal.th; th += Math.round((c - th) / (2 * Math.PI)) * 2 * Math.PI; this.goal = { th, el, half, x, z }; this.moving = 1; }
+  /** 自分で視点を動かしたら、「戻す」を押すまでその視点を保つ。近くを追うときは、向きと大きさを保ったまま中心だけ動かす */
+  touch() { if (this.force) return; const { th, el, half } = this.goal, first = !this.keep; this.keep = { th, el, half }; if (first) this.onKeep?.(); }
+  release() { this.keep = null; this.force = false; }
+  aim(th, el, half, x, z) {
+    const wide = this.fixed || this.mode === -1; if (!wide) this.force = false;
+    if (this.keep && !this.force) { if (!wide) { this.goal = { ...this.keep, x, z }; this.moving = 1; } return; }
+    const c = this.goal.th; th += Math.round((c - th) / (2 * Math.PI)) * 2 * Math.PI; this.goal = { th, el, half, x, z }; this.moving = 1; }
   /** 画面の端で、情報や操作に使っている幅(px)。残りの中央に盤面を合わせる */
   setInset(top, bottom, left = 0, right = 0) { const q = { top, bottom, left, right }; if (Object.keys(q).every((k) => q[k] === this.inset[k])) return; this.inset = q; this.moving = 1; }
   size() { const w = this.w = this.el.clientWidth || 1, h = this.h = this.el.clientHeight || 1; this.r.setSize(w, h); this.cam.aspect = w / h; this.moving = 1; }
@@ -342,14 +349,14 @@ export class View {
     const el = this.r.domElement, pts = new Map(); let moved = 0, gap = 0, mid = null, slide = false;
     const center = () => { const a = [...pts.values()]; return { x: a.reduce((s, p) => s + p.x, 0) / a.length, y: a.reduce((s, p) => s + p.y, 0) / a.length }; };
     /** 指の動いた分だけ、盤面を画面の上でずらす */
-    const pan = (dx, dy) => { const g = this.goal, k = 2 * (this.dist ?? 20) * (this.tv ?? 0.364) / this.h, r = -dx * k, f = dy * k / Math.sin(this.cur.el), lim = H + 2; g.x = Math.max(-lim, Math.min(lim, g.x + Math.cos(g.th) * r - Math.sin(g.th) * f)); g.z = Math.max(-lim, Math.min(lim, g.z - Math.sin(g.th) * r - Math.cos(g.th) * f)); this.moving = 1; }; el.style.touchAction = "none";
+    const pan = (dx, dy) => { const g = this.goal, k = 2 * (this.dist ?? 20) * (this.tv ?? 0.364) / this.h, r = -dx * k, f = dy * k / Math.sin(this.cur.el), lim = H + 2; g.x = Math.max(-lim, Math.min(lim, g.x + Math.cos(g.th) * r - Math.sin(g.th) * f)); g.z = Math.max(-lim, Math.min(lim, g.z - Math.sin(g.th) * r - Math.cos(g.th) * f)); this.moving = 1; this.touch(); }; el.style.touchAction = "none";
     const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-    const zoom = (k) => { this.goal.half = Math.max(2, Math.min(13, this.goal.half * k)); this.moving = 1; };
+    const zoom = (k) => { this.goal.half = Math.max(2, Math.min(13, this.goal.half * k)); this.moving = 1; this.touch(); };
     el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; slide = e.shiftKey || e.button === 2; } else { moved = 99; gap = dist(); mid = center(); } this.drag = true; });
     el.addEventListener("pointermove", (e) => {
       const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
       if (pts.size === 1 && slide) pan(dx, dy);
-      else if (pts.size === 1 && moved > 8) { this.goal.th -= dx * 0.008; this.goal.el = Math.max(0.35, Math.min(1.45, this.goal.el + dy * 0.006)); }
+      else if (pts.size === 1 && moved > 8) { this.goal.th -= dx * 0.008; this.goal.el = Math.max(0.35, Math.min(1.45, this.goal.el + dy * 0.006)); this.moving = 1; this.touch(); }
       else if (pts.size === 2) { const d = dist(); const c = center(); if (gap) zoom(gap / d); if (mid) pan(c.x - mid.x, c.y - mid.y); gap = d; mid = c; }
     });
     const up = (e) => { if (!pts.delete(e.pointerId)) return; this.drag = pts.size > 0; if (e.type === "pointerup" && moved <= 8) this.tap(e.clientX, e.clientY); };
