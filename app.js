@@ -1,12 +1,12 @@
-import { View, P_HEX } from "./view.js?v=7";
-import { Session, revive, snap, TEAM } from "./session.js?v=7";
-import { Host, Guest, randomKey } from "./net.js?v=7";
-import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=7";
-import { sfx, sound } from "./sound.js?v=7";
-import { bgm, scene, setBgm, duck } from "./bgm.js?v=7";
-import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=7";
-import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=7";
-import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=7";
+import { View, P_HEX } from "./view.js?v=8";
+import { Session, revive, snap, TEAM } from "./session.js?v=8";
+import { Host, Guest, randomKey } from "./net.js?v=8";
+import { TILES, LINES, LINE_NAMES, B_NAMES, COLOR_NAMES, yen } from "./board.js?v=8";
+import { sfx, sound } from "./sound.js?v=8";
+import { bgm, scene, setBgm, duck } from "./bgm.js?v=8";
+import { KINDS, MAX_ITEMS, CARDS, gearInfo, cleanGear, randomGear, icon } from "./gear.js?v=8";
+import { STAMPS, STAMP_COLORS, STAMP_WAIT, cpuStamp } from "./stamps.js?v=8";
+import { TITLES, titleById, addGame, summary, load as loadRec } from "./records.js?v=8";
 
 // ---- 小道具 ----
 const $ = (s) => document.querySelector(s), ui = $("#ui"), body = document.body;
@@ -51,14 +51,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms / pace()));
 /** スマホの横持ち。style.css の横向きの条件と同じにする */
 const LAND = matchMedia("(max-height: 520px) and (min-width: 560px)");
 /** 出ている画面に合わせて、盤面を見せる場所を決める。向きが変わったときも呼ぶ */
+const hudSoon = () => setTimeout(() => S.running && hud(), 0);
 function insets() {
   const hud = $(".hud"), sh = $(".sheet"), panel = $(".panel"), sb = $("#stampbtn"), W = innerWidth, H = innerHeight, land = LAND.matches;
   let top = 0, bottom = 0, left = 0, right = 0;
   if (hud) {
     const y = land ? "" : `${hud.offsetHeight + 8}px`; if (sb) sb.style.top = y; const st = $("#stamps"); if (st) st.style.top = y;
-    if (land) { left = hud.offsetWidth + 6; right = sh ? W - sh.offsetLeft : 0; top = 40; } else { top = hud.offsetHeight; bottom = sh ? Math.min(sh.offsetHeight, H * 0.6) : 46; }
+    if (!land) { top = hud.offsetHeight; bottom = sh ? Math.min(sh.offsetHeight, H * 0.6) : 46; }
   } else if (panel) bottom = Math.min(panel.offsetHeight, H * 0.6);
   else if ($(".title")) { if (land) { right = W - $(".stack").offsetLeft; top = H * 0.24; } else { top = H * 0.2; bottom = H * 0.36; } }
+  const fixed = !!hud && land; if (!!view.fixed !== fixed) { view.setFixed(fixed); if (hud && S.g) { S.map = false; hudSoon(); if (fixed || S.ask?.pick) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); } }
   body.style.setProperty("--l", `${left}px`); body.style.setProperty("--r", `${right}px`); view.setInset(top, bottom, left, right);
 }
 addEventListener("resize", insets);
@@ -72,7 +74,7 @@ function demoBoard() {
   view.turn = null; view.setState(revive(s), true); view.mark(); view.overview();
 }
 function title() {
-  S.mode = null; S.g = null; demoBoard();
+  view.clearStash();   S.mode = null; S.g = null; demoBoard();
   const save = disk.get("save2");
   screen(h("div", { class: "title" },
     h("h1", { class: "logo" }, h("span", {}, "ゲットリッチ風"), "すごろく"),
@@ -94,7 +96,7 @@ function help() {
     h("h3", {}, "マス"), ul("スタート: 通ると給料30万。ぴったり止まると、好きな自分の都市に建設", "襲撃者の牢屋: 3ターン休み。ダブルか20万で脱出", "花火大会: 5万で、自分の1か所の通行料を最大5倍に", "トロッコ旅行: 次のターンに5万で好きなマスへ", "ダブルでもう一度。3回連続で牢屋へ"),
     h("h3", {}, "装備とカード"), ul("始める前に、キャラ、アイテム4個、サイコロ、オプションを選べます。最初から全部使えます", "能力なしで遊ぶときは、準備画面で「能力」を「なし」にします", "チャンスで引いた天使、割引クーポン、シールド、脱出は1枚だけ持っておけます"),
     h("h3", {}, "2対2チーム戦"), ul(...TEAM_HELP),
-    h("h3", {}, "画面"), ul("「スタンプ」を押すと、みんなの画面に気持ちを出せます", "1本指でなぞると回転、2本指でなぞると移動、広げると拡大", "マスをタップすると値段がわかります", "スマホを横にすると、横持ち用の配置に変わります"),
+    h("h3", {}, "画面"), ul("「スタンプ」を押すと、みんなの画面に気持ちを出せます", "1本指でなぞると回転、2本指でなぞると移動、広げると拡大", "マスをタップすると値段がわかります", "プレイヤーの名前のところをタップすると、その人のアイテム、カード、持っている都市が見られます", "スマホを横にすると、横持ち用の配置に変わります"),
     btn("とじる", closeModal, "go"));
 }
 
@@ -299,7 +301,7 @@ async function begin(snapshot) {
   if (snapshot) { s.game.players.forEach((p, k) => { p.away = !!L.seats[k].away; }); s.last = { s: snapshot }; apply(revive(snapshot), true); }
   try { await s.run(); } catch (e) { console.error(e); toast("エラーでゲームが止まりました"); }
 }
-function enterGame() { S.running = true; S.ended = false; hotUntil = 0; scene("play"); S.gearFor = null; S.log = []; S.map = false; queue.length = 0; $("#toast").replaceChildren(); closeModal(); screen(h("div", { class: "hud" })); }
+function enterGame() { S.running = true; S.ended = false; got.length = 0; view.clearStash(); hotUntil = 0; scene("play"); S.gearFor = null; S.log = []; S.map = false; queue.length = 0; $("#toast").replaceChildren(); closeModal(); screen(h("div", { class: "hud" })); }
 function resume(save) {
   if (save.mode === "host") {
     if (!ONLINE) return title();
@@ -351,12 +353,12 @@ async function handle(m) {
       note(`祭り(通行料2倍): ${g.tiles.map((x, i) => (x.festival ? TILES[i].name : "")).filter(Boolean).join("、")}`); await wait(700); break;
     }
     case "round": g.tiles.forEach((t, i) => { if (t.off === g.round - 1 || t.half === g.round - 1) view.drawTile(i); }); if (g.round === g.maxRounds) { banner("最終ターン!", "このターンで決着です", 1600); alarm(); sfx("alert"); await wait(1700); } break;
-    case "turn": view.turn = p.i; hud(); look(p.pos); if (mine(p.i)) { sfx("turn"); banner(`${n} の番`, "", 900); await wait(900); } else await wait(600); break;
+    case "turn": view.turn = p.i; view.near = false; hud(); look(p.pos); if (mine(p.i)) { sfx("turn"); banner(`${n} の番`, "", 900); await wait(900); } else await wait(600); break;
     case "dice": {
       if (!S.map) view.arena(p.pos); await wait(260); sfx("dice"); await view.roll(e.d, p.pos, p.dice); sfx("drop"); await wait(280);
       ball(e.d[0] + e.d[1], e.d[0] === e.d[1], p.i); sfx("ball"); await wait(750); break;
     }
-    case "move": if (e.salary) { hold.add(p.i); hud(); } await moving(g, e, p); break;
+    case "move": if (e.salary) { hold.add(p.i); hud(); } view.near = mine(p.i); try { await moving(g, e, p); } finally { view.near = false; } if (view.fixed) view.overview(); break;
     case "warp": sfx("warp"); await view.jailDrop(p.i, p.pos, () => look(p.pos)); sfx("boom"); await wait(500); break;
     case "land": break;
     case "salary": note(`${n} に給料 +${yen(e.amount)}`); break; // 見た目は move の中で、スタートを通った瞬間に出す
@@ -472,7 +474,8 @@ function sendStamp(i, id) {
 function showStamp(i, id) {
   const x = STAMPS.find((q) => q.id === id), card = document.querySelectorAll(".card")[i]; if (!x || !card || document.hidden) return;
   $(`.stamp[data-i="${i}"]`)?.remove(); const r = card.getBoundingClientRect(), e = h("div", { class: "stamp", "data-i": i, css: css(i), role: "status", "aria-label": `${S.g.players[i].name}: ${x.text}` }, stampArt(x), h("b", {}, x.text));
-  if (LAND.matches) { e.classList.add("side"); e.style.left = `${r.right + 12}px`; e.style.top = `${Math.max(6, Math.min(innerHeight - 132, r.top - 14))}px`; } else { e.style.left = `${Math.min(innerWidth - 158, r.left + 6)}px`; e.style.top = `${r.bottom + 4}px`; }
+  if (LAND.matches) { const c = (card.querySelector(".face") ?? card).getBoundingClientRect(), low = r.top > innerHeight / 2, far = r.left > innerWidth / 2; if (low) e.classList.add("up"); if (far) e.classList.add("far"); e.style.left = `${far ? c.right - 130 : c.left + 2}px`; e.style.top = low ? `${r.top - 112}px` : `${r.bottom + 12}px`; }
+  else { e.style.left = `${Math.min(innerWidth - 158, r.left + 6)}px`; e.style.top = `${r.bottom + 4}px`; }
   body.append(e); sfx("stamp"); setTimeout(() => e.classList.add("bye"), 2300); setTimeout(() => e.remove(), 2550);
 }
 /** CPUもときどきスタンプで反応する。進行役の端末だけで決める */
@@ -502,6 +505,12 @@ function recordScreen() {
 }
 
 // ---- 上の情報欄。金額は数字が回って変わる ----
+/** 受け取った額を大きく出している人(横持ちのとき) */
+const got = [];
+/** 金額の表示。縦持ちでは短く、横持ちでは総資産と現金を全部出す */
+const moneyEls = (q) => [h("span", { class: "as" }, h("small", {}, "総資産"), h("b", { "data-f": yen(Math.floor(q.assets / 10) * 10) }, short(q.assets))), h("span", { class: "ca" }, h("small", {}, "現金"), h("b", { "data-f": yen(Math.floor(q.cash / 10) * 10) }, short(q.cash)))];
+/** 四隅のどこに出すか。0左下(自分) 1左上 2右上 3右下 */
+function slotOf(i) { const n = S.g.players.length, me = S.mode === "guest" ? S.you : 0, k = (i - me + n) % n; return n === 2 ? k * 2 : k; }
 const shown = [], hold = new Set(); let moneyRaf = 0, moneyT = 0;
 /** hold で止めておいた人の数字を動かす */
 const release = (...is) => { for (const i of is) if (hold.delete(i) && shown[i]) shown[i].goal = NaN; hud(); };
@@ -512,25 +521,26 @@ function money(now) {
   g.players.forEach((p, i) => {
     const q = shown[i], to = goalOf(p), c = cards[i]; if (!q || !c || hold.has(i)) return; if (q.goal !== to.cash || q.goalA !== to.assets) return;
     const e = 1 - (1 - k) ** 2; q.cash = k < 1 ? q.c0 + (to.cash - q.c0) * e : to.cash; q.assets = k < 1 ? q.a0 + (to.assets - q.a0) * e : to.assets; if (k < 1) more = true;
-    c.classList.toggle("gain", k < 1 && to.cash > q.c0); c.classList.toggle("loss", k < 1 && to.cash < q.c0); if (!p.out) c.querySelector(".mo").replaceChildren(h("b", {}, short(q.assets)), ` 現金${short(q.cash)}`);
+    c.classList.toggle("gain", k < 1 && to.cash > q.c0); c.classList.toggle("loss", k < 1 && to.cash < q.c0); if (!p.out) c.querySelector(".mo").replaceChildren(...moneyEls(q)); if (k < 1 && to.cash > q.c0) { const r = got[i]; if (r) { r.v = Math.round((to.cash - q.c0) * e); const b = c.querySelector(".recv b"); if (b) b.textContent = yen(Math.floor(r.v / 10) * 10); } }
   });
   if (more) moneyRaf = requestAnimationFrame(money);
 }
 function rollMoney() {
   let go = false;
   S.g.players.forEach((p, i) => { const to = goalOf(p), q = (shown[i] ??= { ...to, goal: to.cash, goalA: to.assets }); if (hold.has(i)) return; if (q.goal !== to.cash || q.goalA !== to.assets || (!moneyRaf && q.cash !== to.cash)) { go = true; q.goal = to.cash; q.goalA = to.assets; } });
-  if (go) { for (const q of shown) { q.c0 = q.cash; q.a0 = q.assets; } moneyT = performance.now(); if (!moneyRaf) moneyRaf = requestAnimationFrame(money); }
+  if (go) { shown.forEach((q, i) => { q.c0 = q.cash; q.a0 = q.assets; if (q.goal > q.c0 && !hold.has(i) && !got[i]) { const r = got[i] = { v: 0 }; setTimeout(() => { if (got[i] === r) { got[i] = null; if (S.running) hud(); } }, 1500 / pace()); } }); moneyT = performance.now(); if (!moneyRaf) moneyRaf = requestAnimationFrame(money); }
 }
 function hud() {
   const g = S.g, e = $(".hud"); if (!e || !g) return;
   const rk = g.ranking(); rollMoney(); scene(S.ended ? "result" : heat(g) ? "climax" : "play");
-  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(S.map ? "近くを見る" : "全体を見る", toggleMap, "map")),
-    h("div", { class: `cards${g.teams ? " teams" : ""}` }, g.players.map((p) => h("div", { class: `card${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}${g.teams ? ` t${p.team}` : ""}`, css: css(p.i) }, h("span", { class: "rk" }, p.out ? "×" : `${rk.indexOf(p) + 1}位`), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : ""), p.card && !p.out && h("em", {}, CARDS[p.card].name)), h("span", { class: "mo" }, h("b", {}, p.out ? "破産" : short(shown[p.i].assets)), p.out ? "" : ` 現金${short(shown[p.i].cash)}`)))));
+  e.replaceChildren(h("div", { class: "bar" }, btn("メニュー", menu), h("p", { class: g.round === g.maxRounds ? "last" : "" }, `ターン ${g.round} / ${g.maxRounds}`), btn(view.fixed ? "全体" : S.map ? "近くを見る" : "全体を見る", toggleMap, "map")),
+    h("div", { class: `cards${g.teams ? " teams" : ""}` }, g.players.map((p) => h("div", { role: "button", tabindex: "0", "data-p": p.i, "aria-label": `${p.name}の装備と都市を見る`, class: `card s${slotOf(p.i)}${view.turn === p.i ? " on" : ""}${p.out ? " out" : ""}${g.teams ? ` t${p.team}` : ""}`, css: css(p.i) }, h("span", { class: "face" }, icon(p.char ?? "builder", 44), g.teams && badge(p.team)), h("span", { class: "rk" }, h("b", {}, p.out ? "×" : rk.indexOf(p) + 1), p.out ? "" : "位"), h("span", { class: "nm" }, p.name + (p.away ? " (通信待ち)" : p.jail ? ` (牢屋${p.jail})` : ""), p.card && !p.out && h("em", {}, CARDS[p.card].name)), h("span", { class: "mo" }, p.out ? h("b", {}, "破産") : moneyEls(shown[p.i])), got[p.i] && !p.out && h("span", { class: "recv" }, h("b", {}, yen(Math.floor(got[p.i].v / 10) * 10)), h("i", {}))))));
   if (g.teams) $(".cards").prepend(...[0, 1].map((t) => h("div", { class: `tsum t${t}` }, badge(t), h("span", {}, TEAM[t][1].replace("チーム", "")), rk[0].team === t && h("em", {}, "リード"), h("b", {}, `計${short(g.teamAssets(t))}`))));
-  $("#stampbtn") ?? ui.append(btn("スタンプ", stampPicker, "", { id: "stampbtn" }));
+  g.players.forEach((p) => view.setStash(p.i, slotOf(p.i), p.out ? 0 : shown[p.i].cash));
+  $("#stampbtn") ?? ui.append(btn([stampArt(STAMPS[0]), h("span", {}, "スタンプ")], stampPicker, "", { id: "stampbtn", "aria-label": "スタンプ" }));
   insets();
 }
-function toggleMap() { S.map = !S.map; if (S.map) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); hud(); }
+function toggleMap() { if (view.fixed) return view.overview(); S.map = !S.map; if (S.map) view.overview(); else view.follow(S.g.players[view.turn ?? 0].pos); hud(); }
 function menu() {
   const g = S.g, L = S.log.slice(-8).reverse();
   modal(h("h2", {}, "メニュー"),
@@ -540,9 +550,21 @@ function menu() {
     btn("ゲームにもどる", closeModal, "go"),
     btn("ゲームをやめる", () => confirmBox("ゲームをやめますか?", S.mode === "local" ? "いまの手番の頭から、タイトルの「つづきから」で再開できます。" : S.mode === "host" ? "部屋がなくなり、全員のゲームが終わります。" : "残りはCPUが代わりに遊びます。", "やめる", quit), "quiet"));
 }
+/** 1人分の装備、カード、都市の一覧 */
+const playerInfo = (g, p) => h("div", {}, h("h3", { css: `${css(p.i)};border-left:10px solid var(--c);padding-left:8px` }, `${p.name} 総資産 ${yen(g.assets(p))}`), g.items && h("div", { class: "worn" }, [p.char, ...(p.items ?? []), p.dice, p.option].filter(Boolean).map((x) => h("span", {}, icon(x, 24), h("small", {}, `${gearInfo(x).name}: ${gearInfo(x).desc}`))), p.card && h("span", {}, h("small", {}, `持っているカード: ${CARDS[p.card].name}(${CARDS[p.card].desc})`))), h("table", { class: "tbl" }, g.owned(p).map((i) => h("tr", {}, h("td", {}, (g.tiles[i].b[4] ? "★" : "") + TILES[i].name), h("td", {}, `通行料 ${yen(g.toll(i))}`)))));
+/** 四隅(縦持ちでは上)の情報を押したときに出す */
+function showPlayer(i) {
+  const g = S.g, p = g?.players[i]; if (!p) return; sfx("tap");
+  modal(playerInfo(g, p), h("p", {}, p.out ? "破産しました" : `${g.ranking().indexOf(p) + 1}位、現金 ${yen(p.cash)}、都市と観光地 ${g.owned(p).length}か所${g.items && !p.card ? "。カードは持っていません" : ""}`), btn("とじる", closeModal, "go"));
+}
+// 情報欄は何度も作り直すので、押したかどうかは外側で見る
+const cardOf = (e) => e.target.closest?.(".hud .card"); let cardDown = null;
+ui.addEventListener("pointerdown", (e) => { cardDown = cardOf(e)?.dataset.p ?? null; });
+ui.addEventListener("pointerup", (e) => { const c = cardOf(e); if (c && c.dataset.p === cardDown) showPlayer(Number(c.dataset.p)); cardDown = null; });
+ui.addEventListener("keydown", (e) => { const c = cardOf(e); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); showPlayer(Number(c.dataset.p)); } });
 function assets() {
   const g = S.g;
-  modal(h("h2", {}, "みんなの都市と装備"), h("table", { class: "tbl" }, LINES.map((l, k) => h("tr", {}, h("td", {}, LINE_NAMES[k]), h("td", {}, (g.teams ? [0, 1].map((t) => [TEAM[t][1], l.filter((i) => g.players[g.tiles[i].owner]?.team === t).length]) : g.players.map((p) => [p.name, l.filter((i) => g.tiles[i].owner === p.i).length])).filter((c) => c[1]).map(([n, c]) => `${n} ${c}/${l.length}`).join("  ") || "まだいません")))), g.ranking().map((p) => h("div", {}, h("h3", { css: `${css(p.i)};border-left:10px solid var(--c);padding-left:8px` }, `${p.name} 総資産 ${yen(g.assets(p))}`), g.items && h("div", { class: "worn" }, [p.char, ...(p.items ?? []), p.dice, p.option].filter(Boolean).map((x) => h("span", {}, icon(x, 24), h("small", {}, `${gearInfo(x).name}: ${gearInfo(x).desc}`))), p.card && h("span", {}, h("small", {}, `持っているカード: ${CARDS[p.card].name}(${CARDS[p.card].desc})`))), h("table", { class: "tbl" }, g.owned(p).map((i) => h("tr", {}, h("td", {}, (g.tiles[i].b[4] ? "★" : "") + TILES[i].name), h("td", {}, `通行料 ${yen(g.toll(i))}`)))))), btn("とじる", closeModal, "go"));
+  modal(h("h2", {}, "みんなの都市と装備"), h("table", { class: "tbl" }, LINES.map((l, k) => h("tr", {}, h("td", {}, LINE_NAMES[k]), h("td", {}, (g.teams ? [0, 1].map((t) => [TEAM[t][1], l.filter((i) => g.players[g.tiles[i].owner]?.team === t).length]) : g.players.map((p) => [p.name, l.filter((i) => g.tiles[i].owner === p.i).length])).filter((c) => c[1]).map(([n, c]) => `${n} ${c}/${l.length}`).join("  ") || "まだいません")))), g.ranking().map((p) => playerInfo(g, p)), btn("とじる", closeModal, "go"));
 }
 function tapTile(i) {
   if (!S.g || !S.running) return;
@@ -559,7 +581,7 @@ function tapTile(i) {
 let gaugeRaf;
 function closeSheet() { cancelAnimationFrame(gaugeRaf); const picked = S.ask?.pick; S.ask = null; $(".sheet")?.remove(); body.classList.remove("sheeted"); view.mark(); if (picked && S.g && !S.map) view.follow(S.g.players[view.turn ?? 0].pos); insets(); }
 function openSheet(m) {
-  closeSheet(); closeModal(); $(".wait")?.remove(); const g = S.g, p = g.players[m.p], r = m.r;
+  closeSheet(); closeModal(); $(".wait")?.remove(); if (view.fixed) view.overview(); const g = S.g, p = g.players[m.p], r = m.r;
   S.ask = { id: m.id, p: m.p };
   const reply = (v) => { if (S.ask?.id !== m.id) return; closeSheet(); if (S.mode === "guest") S.net.send({ t: "ans", id: m.id, v }); else S.session.answer(m.p, m.id, v); };
   const label = (id) => r.options.find((o) => o.id === id)?.label ?? "";
@@ -590,7 +612,7 @@ function openSheet(m) {
     parts = [h("div", { class: held ? "held" : "" }, held && dots(p.card), h("p", {}, r.body)), h("div", { class: os.length > 2 ? "list" : "row" }, [...os].sort((a, b) => (b.id === "no") - (a.id === "no")).map((o) => btn(o.label, () => reply(o.id), o.id === "no" ? "quiet" : "gold")))];
   }
   const many = g.players.filter((q) => mine(q.i)).length > 1, bar = m.limit ? h("i") : null;
-  const sh = h("section", { class: r.kind === "roll" ? "sheet" : "sheet deal", css: css(m.p) }, bar && h("div", { class: "time" }, bar), h("div", {}, many && h("p", { class: "who" }, `${p.name} の番`), h("h2", {}, r.title)), parts);
+  const sh = h("section", { class: r.kind === "roll" ? "sheet" : "sheet deal", css: css(m.p) }, bar && h("div", { class: "time" }, bar), h("div", {}, many && h("p", { class: "who" }, `${p.name} の番`), h("h2", {}, r.title), h("small", { class: "tn" }, `ターン ${g.round} / ${g.maxRounds}`)), parts);
   ui.append(sh); body.classList.add("sheeted"); insets();
   bar?.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: m.limit * 1000, fill: "forwards" });
 }

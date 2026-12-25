@@ -1,14 +1,16 @@
 // 盤面の3D表示。形も模様もすべてコードで作っている(画像素材なし)。
-import * as T from "./lib/three.module.min.js?v=7";
-import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=7";
-import { DICE, CHARS, diceById } from "./items.js?v=7";
-import { TEAM } from "./session.js?v=7";
-import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=7";
+import * as T from "./lib/three.module.min.js?v=8";
+import { TILES, N, LINES, LINE_NAMES, yen } from "./board.js?v=8";
+import { DICE, CHARS, diceById } from "./items.js?v=8";
+import { TEAM } from "./session.js?v=8";
+import { MODELS, charModel, LANDS, SCENERY, HUES } from "./models.js?v=8";
 
 export const P_HEX = ["#e23d3d", "#2f7fe6", "#35b14a", "#f2b01e"];
 const P_DARK = ["#a3141b", "#1450a8", "#12692a", "#8a5a00"];
 const P_SOFT = ["#ffd9d4", "#d3e6ff", "#d3f2d2", "#ffecb8"];
 const W = 1.3, H = 6.55, FONT = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif';
+/** 7万4800 → 7.4万 */
+const man = (n) => (n >= 1000000 ? `${Math.floor(n / 10000)}万` : `${Math.floor(n / 1000) / 10}万`);
 const side = (i) => Math.floor(i / 8), OUT = [[0, 1], [-1, 0], [0, -1], [1, 0]], DIR = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 export function tilePos(i) {
   const s = side(i), k = i % 8, o = OUT[s], d = DIR[s], a = k ? -(H - 2) + (k - 0.5) * W : -(H - 1);
@@ -126,9 +128,10 @@ export class View {
       x.fillStyle = own >= 0 ? P_SOFT[own] : "#fbf7ec"; x.fillRect(0, 0, w, h); x.fillStyle = hue; x.fillRect(0, 0, w, 12);
       // 取られたマスは、名前の帯、金額、ふちを持ち主の色にする
       if (own >= 0) { x.fillStyle = P_HEX[own]; x.fillRect(0, 0, w, 92); x.fillRect(0, h - 14, w, 14); x.fillRect(0, 0, 9, h); x.fillRect(w - 9, 0, 9, h); }
-      const nm = t.name, two = nm.length > 6, fs = two ? 34 : Math.min(48, 236 / nm.length); x.fillStyle = own < 0 ? "#2b2a33" : own === 3 ? "#3a2500" : "#fff"; x.font = `${own >= 0 ? 900 : 800} ${fs}px ${FONT}`;
+      if (this.fixed) this.bigText(x, i, w, own, toll);
+      const nm = this.fixed ? "" : t.name, two = nm.length > 6, fs = two ? 34 : Math.min(48, 236 / nm.length); x.fillStyle = own < 0 ? "#2b2a33" : own === 3 ? "#3a2500" : "#fff"; x.font = `${own >= 0 ? 900 : 800} ${fs}px ${FONT}`;
       if (two) { const cut = { "アメジストの洞窟": 6, "運命のルーレット": 3, "ジャングルの寺院": 6, "繁茂した洞窟": 4 }[nm] ?? Math.ceil(nm.length / 2); x.fillText(nm.slice(0, cut), w / 2, 36); x.fillText(nm.slice(cut), w / 2, 72); } else x.fillText(nm, w / 2, t.cost ? 48 : 84);
-      if (t.cost) {
+      if (t.cost && !this.fixed) {
         const off = st.off >= g.round, half = st.half >= g.round, s = off ? "停電中" : yen(own >= 0 ? toll : t.cost[0]);
         x.fillStyle = off ? "#777" : own >= 0 ? P_DARK[own] : "#4a4852"; x.font = `900 ${Math.min(54, 250 / (s.length * 0.62))}px ${FONT}`; x.fillText(s, w / 2, own >= 0 ? 126 : 122);
         const tag = [st.festival && "祭り×2", g.expo.tile === i && `花火×${g.expoMult()}`, half && "半額"].filter(Boolean).join(" ");
@@ -154,6 +157,15 @@ export class View {
     if (g.expo.tile === i) put(MODELS.rockets, -0.5, 0.13, -0.05);
     if (pop) this.tween(420, (k) => { const e = 1 + Math.sin(k * Math.PI) * 0.25; b.scale.set(1, Math.max(0.05, k < 1 ? e * Math.min(1, k * 2) : 1), 1); });
   }
+  /** 盤面全体を写すとき用の大きな文字。空き地は名前、取られたマスは通行料だけを出す */
+  bigText(x, i, w, own, toll) {
+    const t = TILES[i], g = this.g, st = g.tiles[i], fit = (s, y, max, wide = w - 22) => { x.font = `900 100px ${FONT}`; x.font = `900 ${Math.min(max, 100 * wide / x.measureText(s).width)}px ${FONT}`; x.fillText(s, w / 2, y); };
+    if (own >= 0) { x.fillStyle = P_HEX[own]; x.fillRect(0, 0, w, x.canvas.height); }
+    x.fillStyle = own < 0 ? "#2b2a33" : own === 3 ? "#3a2500" : "#fff";
+    if (own >= 0) { const off = st.off >= g.round; fit(off ? "停電" : man(toll), 74, 92); const m = (st.festival ? 2 : 1) * (g.expo.tile === i ? g.expoMult() : 1) * (st.half >= g.round ? 0.5 : 1); if (m !== 1) { x.fillStyle = "#d61f7a"; x.fillRect(0, 116, w, 60); x.fillStyle = "#fff"; fit(`×${m}`, 142, 48); } }
+    else if (t.cost) { fit(t.name, 38, 44); x.fillStyle = "#4a4852"; fit(man(t.cost[0]), 106, 88); if (st.festival) { x.fillStyle = "#d61f7a"; x.fillRect(0, 142, w, 34); x.fillStyle = "#fff"; fit("祭り×2", 160, 30); } }
+    else { const nm = t.name, k = nm === "運命のルーレット" ? 3 : 0; if (k) { fit(nm.slice(0, k), 48, 56); fit(nm.slice(k), 108, 56); } else fit(nm, 78, 66); }
+  }
   center = new T.Vector3(0, 0.5, 0);
   sigOf(i) { const st = this.g.tiles[i]; return [st.owner, st.b.map(Number).join(""), st.festival, this.g.expo.tile === i].join("|"); }
   /** いま表示中の持ち主と建物の数 */
@@ -162,7 +174,7 @@ export class View {
     this.g = g; if (all) { this.unmark(); for (const q of this.tiles) q.g.position.y = 0; for (const m of this.dies) m.visible = false; }
     if (all) { for (const q of this.pieces) this.scene.remove(q); this.pieces = g.players.map((p) => { const m = this.mesh(charModel(p.char ?? CHARS[p.i].id), P_HEX[p.i]); m.scale.setScalar(0.82); m.position.copy(spot(p.pos, p.i)); m.visible = !p.out; this.face(m, p.pos); this.scene.add(m); return m; }); for (const q of this.tiles) q.sig = ""; TILES.forEach((_, i) => this.drawTile(i)); }
   }
-  face(m, i) { m.rotation.y = Math.PI / 4 - i * Math.PI / 16; }
+  face(m, i) { m.rotation.y = this.fixed ? Math.PI / 4 : Math.PI / 4 - i * Math.PI / 16; }
   // ---- 動き ----
   tween(ms, f) {
     ms /= this.speed;
@@ -233,11 +245,11 @@ export class View {
   }
   /** お札を広場に積む。戻り値の go(to) で受け取る人へ飛ばす */
   async pile(froms, n) {
-    const bs = Array.from({ length: n }, (_, k) => ({ m: this.bill(), k, a: froms[k % froms.length] == null ? new T.Vector3((Math.random() - 0.5) * 2, 7, (Math.random() - 0.5) * 2) : this.pieces[froms[k % froms.length]].position.clone(), b: new T.Vector3((k % 3 - 1) * 0.72, 0.08 + Math.floor(k / 6) * 0.06, (k % 2 - 0.5) * 0.44), r: (Math.random() - 0.5) * 0.4 }));
+    const bs = Array.from({ length: n }, (_, k) => ({ m: this.bill(), k, a: froms[k % froms.length] == null ? new T.Vector3((Math.random() - 0.5) * 2, 7, (Math.random() - 0.5) * 2) : this.wallet(froms[k % froms.length]), b: new T.Vector3((k % 3 - 1) * 0.72, 0.08 + Math.floor(k / 6) * 0.06, (k % 2 - 0.5) * 0.44), r: (Math.random() - 0.5) * 0.4 }));
     for (const b of bs) b.m.visible = false;
     await this.tween(620, (t) => { for (const b of bs) { const q = Math.max(0, Math.min(1, t * 1.7 - b.k / n * 0.7)); b.m.visible = q > 0; b.m.position.lerpVectors(b.a, b.b, q); b.m.position.y += Math.sin(q * Math.PI) * 2.2; b.m.rotation.set((1 - q) * 6, this.goal.th + b.r, (1 - q) * 4); } });
     return { go: async (to) => {
-      const end = to == null ? new T.Vector3(0, 9, 0) : this.pieces[to].position.clone().setY(0.8), s = bs.map((b) => b.m.position.clone());
+      const end = to == null ? new T.Vector3(0, 9, 0) : this.wallet(to).setY(0.8), s = bs.map((b) => b.m.position.clone());
       await this.tween(520, (t) => bs.forEach((b, j) => { const q = Math.max(0, Math.min(1, t * 1.6 - b.k / n * 0.6)); b.m.position.lerpVectors(s[j], end, q * q); b.m.position.y += to == null ? 0 : Math.sin(q * Math.PI) * 1.6; b.m.rotation.x = q * 5; b.m.scale.setScalar(1 - q * 0.6); if (t === 1) this.scene.remove(b.m); }));
     } };
   }
@@ -272,7 +284,7 @@ export class View {
   }
   burstAt(i, hues, n) { return this.burst(tilePos(i).setY(0.6), hues, n); }
   async coins(from, to) {
-    const a = this.pieces[from].position.clone(), b = to == null ? new T.Vector3(0, 0.5, 0) : this.pieces[to].position.clone();
+    const a = this.wallet(from), b = to == null ? new T.Vector3(0, 0.5, 0) : this.wallet(to);
     const ms = Array.from({ length: 8 }, () => { const m = this.mesh([[0, 0, 0, 0.2, 0.06, 0.2, "gold"]]); this.scene.add(m); m.visible = false; return m; });
     await this.tween(800, (k) => ms.forEach((m, j) => { const q = Math.max(0, Math.min(1, k * 1.8 - j * 0.1)); m.visible = q > 0 && q < 1; m.position.lerpVectors(a, b, q); m.position.y += 0.6 + Math.sin(q * Math.PI) * 2.4; m.rotation.x = q * 12; }));
     for (const m of ms) { this.scene.remove(m); m.geometry.dispose(); }
@@ -281,11 +293,26 @@ export class View {
   // ---- 選べるマスを光らせる ----
   mark(list = [], sel = -1) { this.tiles.forEach((q, i) => { q.glow.visible = list.includes(i); q.sel = i === sel; q.glow.material.color.set(i === sel ? "#ff5a2a" : "#fff27a"); }); this.marked = list.length > 0; }
   // ---- カメラ ----
-  follow(i) { this.mode = i; const p = tilePos(i).multiplyScalar(0.93); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.84, 2.9, p.x, p.z); }
+/** 横持ちの対戦中は、盤面全体を写す固定のカメラにする。自分のコマが動く間(near)だけ少し寄る */
+  setFixed(on) { if (this.fixed === on) return; this.fixed = on; if (this.g) TILES.forEach((_, i) => this.drawTile(i)); this.stacks?.forEach((m) => { m.visible = on; }); this.moving = 1; }
+  lean(i, half, k) { const p = tilePos(i).multiplyScalar(k); this.aim(Math.PI / 4, 0.7, half, p.x, p.z); }
+  follow(i) { if (this.fixed) return this.near ? this.lean(i, 6.6, 0.42) : this.overview(); this.mode = i; const p = tilePos(i).multiplyScalar(0.93); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.84, 2.9, p.x, p.z); }
   /** 広場(サイコロとお金のやりとり)を写す */
-  arena(i, half = 3.7) { this.mode = -2; const p = tilePos(i).multiplyScalar(0.1); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.98, half, p.x, p.z); }
-  close(i, half = 2.1) { this.mode = i; const p = tilePos(i).multiplyScalar(0.98); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.72, half, p.x, p.z); }
-  overview() { this.mode = -1; this.aim(Math.PI / 4, 0.92, 9.9, 0, 0); }
+  arena(i, half = 3.7) { if (this.fixed) return this.overview(); this.mode = -2; const p = tilePos(i).multiplyScalar(0.1); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.98, half, p.x, p.z); }
+  close(i, half = 2.1) { if (this.fixed) return this.lean(i, 7.4, 0.3); this.mode = i; const p = tilePos(i).multiplyScalar(0.98); this.aim(Math.PI / 4 - i * Math.PI / 16, 0.72, half, p.x, p.z); }
+  overview() { this.mode = -1; if (this.fixed) this.aim(Math.PI / 4, 0.54, 9.6, 0.45, 0.45); else this.aim(Math.PI / 4, 0.92, 9.9, 0, 0); }
+  /** 札束の置き場所。画面の四隅の情報のそば。slot: 0左下 1左上 2右上 3右下 */
+  stashPos(slot) { const o = OUT[slot]; return tilePos([5, 11, 21, 27][slot]).add(new T.Vector3(o[0] * 2.5, 0, o[1] * 2.5)).setY(-0.74); }
+  /** 持ち金に合わせて札束の山を作り直す */
+  setStash(seat, slot, cash) {
+    this.stacks ??= []; this.stashAt ??= []; this.stashAt[seat] = this.stashPos(slot).setY(0.3); const n = Math.min(24, Math.ceil(cash / 400000)), key = `${slot}:${n}`, old = this.stacks[seat]; if (old?.userData.key === key) return;
+    if (old) { this.scene.remove(old); old.geometry.dispose(); }
+    const f = []; for (let k = 0; k < n; k++) { const c = k % 6, x = (c % 3 - 1) * 0.86, z = (c < 3 ? -0.3 : 0.3), y = Math.floor(k / 6) * 0.3; f.push([x, y, z, 0.8, 0.27, 0.5, "#7fa08e"], [x, y + 0.005, z, 0.2, 0.275, 0.51, "#ffe9a0"], [x, y + 0.27, z, 0.66, 0.012, 0.38, "#b9d6c5"]); }
+    const m = this.mesh(f.length ? f : [[0, 0, 0, 0.01, 0.01, 0.01, "white"]]); m.position.copy(this.stashPos(slot)); m.rotation.y = -Math.PI / 2 * slot; m.visible = !!this.fixed; m.userData.key = key; this.scene.add(m); this.stacks[seat] = m; this.moving = 1;
+  }
+  clearStash() { for (const m of this.stacks ?? []) if (m) { this.scene.remove(m); m.geometry.dispose(); } this.stacks = []; this.stashAt = []; }
+  /** お金の出入りする場所。横持ちでは札束の山、縦持ちではコマ */
+  wallet(seat) { return (this.fixed && this.stashAt?.[seat] || this.pieces[seat].position).clone(); }
   aim(th, el, half, x, z) { const c = this.goal.th; th += Math.round((c - th) / (2 * Math.PI)) * 2 * Math.PI; this.goal = { th, el, half, x, z }; this.moving = 1; }
   /** 画面の端で、情報や操作に使っている幅(px)。残りの中央に盤面を合わせる */
   setInset(top, bottom, left = 0, right = 0) { const q = { top, bottom, left, right }; if (Object.keys(q).every((k) => q[k] === this.inset[k])) return; this.inset = q; this.moving = 1; }
@@ -297,8 +324,10 @@ export class View {
     for (const k in g) { d += Math.abs(g[k] - c[k]); c[k] += (g[k] - c[k]) * a; }
     this.ins ??= { ...this.inset }; for (const k in this.inset) { d += Math.abs(this.inset[k] - this.ins[k]) / 50; this.ins[k] += (this.inset[k] - this.ins[k]) * a; }
     this.moving = d > 0.002;
-    const tv = Math.tan(Math.PI / 9), free = Math.max(0.3, (this.h - this.ins.top - this.ins.bottom) / this.h);
-    const dist = Math.max(c.half / (tv * Math.max(0.3, (this.w - this.ins.left - this.ins.right) / this.h)), c.half * 0.76 / (tv * free));
+    // 横持ちの固定カメラは、遠くから望遠で写して手前と奥の大きさをそろえる
+    const fov = this.fixed ? 14 : 40, tv = this.tv = Math.tan(fov * Math.PI / 360), free = Math.max(0.3, (this.h - this.ins.top - this.ins.bottom) / this.h);
+    const dist = Math.max(c.half / (tv * Math.max(0.3, (this.w - this.ins.left - this.ins.right) / this.h)), c.half * (this.fixed ? 0.575 : 0.76) / (tv * free));
+    this.cam.fov = fov;
     this.dist = dist; this.cam.position.set(c.x + Math.sin(c.th) * Math.cos(c.el) * dist, Math.sin(c.el) * dist, c.z + Math.cos(c.th) * Math.cos(c.el) * dist);
     this.cam.lookAt(c.x, 0, c.z); if (this.shakeN > 0.01) { const z = this.shakeN * dist * 0.012; this.cam.position.x += (Math.random() - 0.5) * z; this.cam.position.y += (Math.random() - 0.5) * z; this.shakeN *= Math.exp(-dt * 7); this.moving = true; } this.scene.fog.near = dist + 14; this.scene.fog.far = dist + 60;
     this.cam.setViewOffset(this.w, this.h, (this.ins.right - this.ins.left) / 2, (this.ins.bottom - this.ins.top) / 2, this.w, this.h);
@@ -313,7 +342,7 @@ export class View {
     const el = this.r.domElement, pts = new Map(); let moved = 0, gap = 0, mid = null, slide = false;
     const center = () => { const a = [...pts.values()]; return { x: a.reduce((s, p) => s + p.x, 0) / a.length, y: a.reduce((s, p) => s + p.y, 0) / a.length }; };
     /** 指の動いた分だけ、盤面を画面の上でずらす */
-    const pan = (dx, dy) => { const g = this.goal, k = 2 * (this.dist ?? 20) * Math.tan(Math.PI / 9) / this.h, r = -dx * k, f = dy * k / Math.sin(this.cur.el), lim = H + 2; g.x = Math.max(-lim, Math.min(lim, g.x + Math.cos(g.th) * r - Math.sin(g.th) * f)); g.z = Math.max(-lim, Math.min(lim, g.z - Math.sin(g.th) * r - Math.cos(g.th) * f)); this.moving = 1; }; el.style.touchAction = "none";
+    const pan = (dx, dy) => { const g = this.goal, k = 2 * (this.dist ?? 20) * (this.tv ?? 0.364) / this.h, r = -dx * k, f = dy * k / Math.sin(this.cur.el), lim = H + 2; g.x = Math.max(-lim, Math.min(lim, g.x + Math.cos(g.th) * r - Math.sin(g.th) * f)); g.z = Math.max(-lim, Math.min(lim, g.z - Math.sin(g.th) * r - Math.cos(g.th) * f)); this.moving = 1; }; el.style.touchAction = "none";
     const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     const zoom = (k) => { this.goal.half = Math.max(2, Math.min(13, this.goal.half * k)); this.moving = 1; };
     el.addEventListener("pointerdown", (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; slide = e.shiftKey || e.button === 2; } else { moved = 99; gap = dist(); mid = center(); } this.drag = true; });

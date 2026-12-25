@@ -1,5 +1,5 @@
 // 直方体で作る小物。1個 = [中心x, 下端y, 中心z, 幅, 高さ, 奥行, 色]。色 "P" は持ち主の色。
-import { BODY, COL, MODELS as CHAR_MODELS } from "./charmodels.js?v=7";
+import { BODY, COL, MODELS as CHAR_MODELS } from "./charmodels.js?v=8";
 
 export const HUES = {
   lime: "#8ed22e", green: "#2f8f3a", light_blue: "#4fc3ee", blue: "#2f55c9", magenta: "#e763ae", purple: "#8a45cf", orange: "#f2811d", red: "#c92a2a",
